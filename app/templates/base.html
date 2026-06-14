@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>闲鱼商品上架工具</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">闲鱼商品上架工具</a>
+    <nav>
+      <a href="/">商品列表</a>
+      <a href="/products/new">新增商品</a>
+      <a href="/copy-templates">文案模板</a>
+    </nav>
+  </header>
+  <main class="container">
+    {% if message %}
+      <div class="notice">{{ message }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

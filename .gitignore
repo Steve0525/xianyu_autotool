@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+data/*.db
+data/secrets/*
+data/imports/*
+!data/imports/.gitkeep
+data/feishu_backups/
+uploads/*
+!uploads/.gitkeep
+browser-profile/
+source-browser-profile/
+logs/

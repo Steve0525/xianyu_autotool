@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="toolbar">
+  <div>
+    <h1>文案模板</h1>
+    <p>固定常用话术，生成文案时会自动替换变量。</p>
+  </div>
+  <a class="button" href="/products/new">新增商品</a>
+</section>
+
+<section class="panel">
+  <h2>可用变量</h2>
+  <div class="variable-list">
+    {% for variable in variables %}
+      <button class="variable-chip" type="button" data-copy="{{ '{' ~ variable ~ '}' }}">{{ "{" ~ variable ~ "}" }}</button>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="form-shell wide">
+  <form class="product-form" action="/copy-templates" method="post">
+    <label>
+      <span>闲鱼标题模板</span>
+      <textarea name="xianyu_title" rows="3">{{ templates.xianyu_title }}</textarea>
+    </label>
+
+    <label>
+      <span>商品描述模板</span>
+      <textarea name="description" rows="12">{{ templates.description }}</textarea>
+    </label>
+
+    <label>
+      <span>售后说明模板</span>
+      <textarea name="after_sale" rows="8">{{ templates.after_sale }}</textarea>
+    </label>
+
+    <label>
+      <span>发货说明模板</span>
+      <textarea name="shipping_note" rows="8">{{ templates.shipping_note }}</textarea>
+    </label>
+
+    <div class="actions">
+      <button class="primary" type="submit">保存模板</button>
+      <a class="button" href="/">返回</a>
+    </div>
+  </form>
+</section>
+
+<script>
+  document.querySelectorAll(".variable-chip").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const value = button.dataset.copy || "";
+      await navigator.clipboard.writeText(value);
+      button.textContent = "已复制 " + value;
+      setTimeout(() => {
+        button.textContent = value;
+      }, 1000);
+    });
+  });
+</script>
+{% endblock %}

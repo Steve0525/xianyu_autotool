@@ -1,0 +1,465 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="form-shell">
+  {% if message %}
+    <div class="notice">{{ message }}</div>
+  {% endif %}
+  <h1>{% if product %}编辑商品{% else %}新增商品{% endif %}</h1>
+
+  {% if product %}
+    <div class="actions copy-actions">
+      <form action="/products/{{ product.id }}/generate-ai-copy" method="post">
+        <button class="primary" type="submit">生成 AI 文案</button>
+      </form>
+      {% if product.ai_title or product.ai_description %}
+        <form action="/products/{{ product.id }}/adopt-ai-copy" method="post">
+          <button type="submit">采用 AI 文案</button>
+        </form>
+        <form action="/products/{{ product.id }}/clear-ai-copy" method="post" onsubmit="return confirm('确定清空 AI 草稿？')">
+          <button class="danger" type="submit">清空 AI 草稿</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <form class="product-form" action="{{ action }}" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="ai_title" value="{{ product.ai_title if product else '' }}">
+    <input type="hidden" name="ai_description" value="{{ product.ai_description if product else '' }}">
+    <input type="hidden" name="copy_status" value="{{ product.copy_status if product else 'manual' }}">
+
+    <section class="form-section">
+      <h2>商品基础信息</h2>
+      <label>
+        <span>商品名称</span>
+        <input id="name" name="name" value="{{ product.name if product else '' }}" required>
+      </label>
+
+      <label>
+        <span>来源链接</span>
+        <input id="source_url" name="source_url" value="{{ product.source_url if product else '' }}" placeholder="可粘贴已发布的闲鱼商品链接，便于后续追溯">
+      </label>
+
+      <div class="form-row">
+        <label>
+          <span>价格</span>
+          <input id="price" name="price" type="number" step="0.01" min="0" value="{{ product.price if product else '' }}" required>
+        </label>
+        <label>
+          <span>库存</span>
+          <input id="stock" name="stock" type="number" min="0" value="{{ product.stock if product else 1 }}" required>
+        </label>
+      </div>
+
+      <div class="form-row">
+        <label>
+          <span>IP</span>
+          <input id="ip_name" name="ip_name" value="{{ product.ip_name if product else '' }}">
+        </label>
+        <label>
+          <span>角色</span>
+          <input id="character_name" name="character_name" value="{{ product.character_name if product else '' }}">
+        </label>
+      </div>
+
+      <div class="form-row">
+        <label>
+          <span>活动名称</span>
+          <input id="event_name" name="event_name" value="{{ product.event_name if product else '' }}">
+        </label>
+        <label>
+          <span>成本单价</span>
+          <input id="cost_price" name="cost_price" type="number" step="0.01" min="0" value="{{ product.cost_price if product else 0 }}">
+        </label>
+      </div>
+
+      <label>
+        <span>多个商品名称/角色</span>
+        <textarea id="name_variants" name="name_variants" rows="4" placeholder="同一 IP / 活动下的多个名称，每行一个，例如：明日香&#10;绫波丽&#10;真希波">{{ product.name_variants if product else '' }}</textarea>
+      </label>
+
+      <div class="form-row">
+        <label>
+          <span>货品类型</span>
+          <input id="product_type" name="product_type" value="{{ product.product_type if product else '' }}">
+        </label>
+        <label>
+          <span>分类</span>
+          <input id="category" name="category" value="{{ product.category if product else '' }}">
+        </label>
+      </div>
+
+      <label>
+        <span>备注</span>
+        <textarea id="remark" name="remark" rows="3">{{ product.remark if product else '' }}</textarea>
+      </label>
+    </section>
+
+    <section class="form-section">
+      <div class="section-title">
+        <div>
+          <h2>正式上架文案</h2>
+          <p>Playwright 上架时只读取这里的标题和描述。</p>
+        </div>
+        <button class="button" id="apply-template" type="button">套用文案模板</button>
+        {% if product %}
+          <span class="status-pill">{{ product.copy_status or 'manual' }}</span>
+        {% endif %}
+      </div>
+
+      <label>
+        <span>正式标题</span>
+        <input
+          id="manual_title"
+          name="manual_title"
+          value="{{ product.manual_title if product and product.manual_title else (product.xianyu_title if product else '') }}"
+          placeholder="最终填写到闲鱼的标题"
+        >
+      </label>
+
+      <label>
+        <span>正式描述</span>
+        <textarea id="manual_description" name="manual_description" rows="10" placeholder="最终填写到闲鱼的描述">{{ product.manual_description if product and product.manual_description else (product.description if product else '') }}</textarea>
+      </label>
+
+      <input type="hidden" name="xianyu_title" value="{{ product.xianyu_title if product else '' }}">
+      <input type="hidden" name="description" value="{{ product.description if product else '' }}">
+      <input type="hidden" name="after_sale" value="{{ product.after_sale if product else '' }}">
+      <input type="hidden" name="shipping_note" value="{{ product.shipping_note if product else '' }}">
+    </section>
+
+    {% if product %}
+      <section class="form-section">
+        <h2>AI 文案草稿</h2>
+        {% if product.ai_title or product.ai_description %}
+          <label>
+            <span>AI 标题草稿</span>
+            <input value="{{ product.ai_title }}" readonly>
+          </label>
+          <label>
+            <span>AI 描述草稿</span>
+            <textarea rows="10" readonly>{{ product.ai_description }}</textarea>
+          </label>
+        {% else %}
+          <p>还没有 AI 文案草稿，点击上方“生成 AI 文案”。</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if product and product.image_paths %}
+      <div class="image-list">
+        {% for image in product.image_paths %}
+          <label class="image-item">
+            <img src="{{ image }}" alt="商品图片">
+            <span>
+              <input type="checkbox" name="existing_images" value="{{ image }}" checked>
+              保留
+            </span>
+          </label>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <label>
+      <span>上传图片</span>
+      <input id="images" name="images" type="file" accept="image/*" multiple>
+    </label>
+
+    <section class="paste-upload" id="paste-upload" tabindex="0">
+      <div>
+        <strong>粘贴剪贴板图片</strong>
+        <p>复制图片后，点击这里按 Ctrl+V。粘贴的图片会随保存一起上传。</p>
+      </div>
+      <div class="paste-preview" id="paste-preview"></div>
+    </section>
+
+    <div class="actions">
+      <button class="primary" type="submit">保存</button>
+      <a class="button" href="/">返回</a>
+    </div>
+  </form>
+
+  {% if product %}
+    <section class="form-section sku-section">
+      <div class="section-title">
+        <div>
+          <h2>SKU 规格</h2>
+          <p>先设置规格组和规格值，系统会按组合自动生成 SKU。例：角色 3 个 × 款式 2 个 = 6 个 SKU。</p>
+        </div>
+      </div>
+
+      <form class="sku-create-form" action="/products/{{ product.id }}/specs" method="post">
+        <h3>规格组设置</h3>
+        <label>
+          <span>规格文本</span>
+          <textarea name="spec_text" rows="6" placeholder="每行一个规格组，格式：规格名: 规格值1, 规格值2&#10;如果某个规格值统一定价，可写成 规格值=价格&#10;例如：&#10;角色: 1, 2, 3, 4, 5&#10;商品类型: a=70, b=40, c=350">{{ spec_text if spec_text else '' }}</textarea>
+        </label>
+        <div class="actions">
+          <button class="primary" type="submit">保存规格并生成 SKU</button>
+        </div>
+      </form>
+
+      {% if spec_groups %}
+        <div class="sku-confirm-list">
+          {% for group in spec_groups %}
+            <article class="sku-confirm-card">
+              <div>
+                <h3>{{ group.spec_name }}</h3>
+                <p class="meta">
+                  {% for value in group["values"] %}
+                    {{ value.value_name }}{% if value.price is not none %}=¥{{ "%.2f"|format(value.price) }}{% endif %}{% if not loop.last %} / {% endif %}
+                  {% endfor %}
+                </p>
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% if skus %}
+        <div class="sku-list">
+          {% for sku in skus %}
+            <div class="sku-row">
+              <form class="sku-card" action="/products/{{ product.id }}/skus/{{ sku.id }}" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="existing_sku_image" value="{{ sku.image_path }}">
+                <div class="sku-image">
+                  {% if sku.image_path %}
+                    <img src="{{ sku.image_path }}" alt="{{ sku.sku_name }}">
+                  {% else %}
+                    <div class="empty-thumb">无图</div>
+                  {% endif %}
+                </div>
+                <div class="sku-fields">
+                  <label>
+                    <span>SKU 名称</span>
+                    <input name="sku_name" value="{{ sku.sku_name }}" required>
+                  </label>
+                  <div class="form-row">
+                    <label>
+                      <span>价格</span>
+                      <input name="sku_price" type="number" step="0.01" min="0" value="{{ sku.price }}" required>
+                    </label>
+                    <label>
+                      <span>库存</span>
+                      <input name="sku_stock" type="number" min="0" value="{{ sku.stock }}" required>
+                    </label>
+                  </div>
+                  <label>
+                    <span>备注</span>
+                    <input name="sku_remark" value="{{ sku.remark }}">
+                  </label>
+                  <label>
+                    <span>SKU 图片</span>
+                    <input name="sku_image" type="file" accept="image/*">
+                  </label>
+                  <label class="checkbox-label">
+                    <input name="sku_is_default" type="checkbox" value="1" {% if sku.is_default %}checked{% endif %}>
+                    <span>默认 SKU</span>
+                  </label>
+                  <div class="actions">
+                    <button type="submit">保存 SKU</button>
+                  </div>
+                </div>
+              </form>
+              <form action="/products/{{ product.id }}/skus/{{ sku.id }}/delete" method="post" onsubmit="return confirm('确定删除这个 SKU？')">
+                <button class="danger" type="submit">删除 SKU</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <form class="sku-create-form" action="/products/{{ product.id }}/skus" method="post" enctype="multipart/form-data">
+        <h3>新增 SKU</h3>
+        <label>
+          <span>SKU 名称</span>
+          <input name="sku_name" placeholder="如 明日香 / 普款 / A 款" required>
+        </label>
+        <div class="form-row">
+          <label>
+            <span>价格</span>
+            <input name="sku_price" type="number" step="0.01" min="0" value="{{ product.price }}" required>
+          </label>
+          <label>
+            <span>库存</span>
+            <input name="sku_stock" type="number" min="0" value="{{ product.stock }}" required>
+          </label>
+        </div>
+        <label>
+          <span>备注</span>
+          <input name="sku_remark" placeholder="可选">
+        </label>
+        <label>
+          <span>SKU 图片</span>
+          <input name="sku_image" type="file" accept="image/*">
+        </label>
+        <label class="checkbox-label">
+          <input name="sku_is_default" type="checkbox" value="1">
+          <span>设为默认 SKU</span>
+        </label>
+        <div class="actions">
+          <button class="primary" type="submit">新增 SKU</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+</section>
+<script>
+  const imageInput = document.querySelector("#images");
+  const pasteArea = document.querySelector("#paste-upload");
+  const preview = document.querySelector("#paste-preview");
+  const applyTemplateButton = document.querySelector("#apply-template");
+  const productForm = document.querySelector(".product-form");
+  const productId = "{{ product.id if product else '' }}";
+  let selectedFiles = [];
+  const pastedFiles = [];
+
+  function collectProductFields() {
+    const formData = new FormData();
+    if (!productForm) {
+      return formData;
+    }
+    for (const field of Array.from(productForm.elements)) {
+      if (!field.name || field.disabled || field.type === "submit" || field.type === "button") {
+        continue;
+      }
+      if (field.type === "file") {
+        for (const file of Array.from(field.files || [])) {
+          formData.append(field.name, file);
+        }
+        continue;
+      }
+      if ((field.type === "checkbox" || field.type === "radio") && !field.checked) {
+        continue;
+      }
+      formData.append(field.name, field.value);
+    }
+    return formData;
+  }
+
+  async function autosaveProductFields() {
+    if (!productId || !productForm) {
+      return true;
+    }
+    const response = await fetch(`/products/${productId}/autosave`, {
+      method: "POST",
+      body: collectProductFields(),
+    });
+    if (!response.ok) {
+      throw new Error("自动保存商品内容失败");
+    }
+    return true;
+  }
+
+  for (const form of Array.from(document.querySelectorAll("form"))) {
+    if (form === productForm || form.dataset.skipAutosave === "1") {
+      continue;
+    }
+    form.addEventListener("submit", async (event) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+      if (!productId || form.dataset.autosaving === "1") {
+        return;
+      }
+      event.preventDefault();
+      form.dataset.autosaving = "1";
+      try {
+        await autosaveProductFields();
+        form.submit();
+      } catch (error) {
+        form.dataset.autosaving = "";
+        alert(error.message || "自动保存商品内容失败");
+      }
+    });
+  }
+
+  function syncImageInput() {
+    const transfer = new DataTransfer();
+    for (const file of selectedFiles) {
+      transfer.items.add(file);
+    }
+    for (const file of pastedFiles) {
+      transfer.items.add(file);
+    }
+    imageInput.files = transfer.files;
+  }
+
+  function addPreview(file) {
+    const url = URL.createObjectURL(file);
+    const item = document.createElement("div");
+    item.className = "paste-preview-item";
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = file.name;
+    const label = document.createElement("span");
+    label.textContent = file.name;
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "paste-remove";
+    removeButton.textContent = "删除";
+    removeButton.addEventListener("click", () => {
+      const index = pastedFiles.indexOf(file);
+      if (index >= 0) {
+        pastedFiles.splice(index, 1);
+      }
+      URL.revokeObjectURL(url);
+      item.remove();
+      syncImageInput();
+    });
+    item.append(img, label, removeButton);
+    preview.append(item);
+  }
+
+  pasteArea?.addEventListener("paste", (event) => {
+    const items = Array.from(event.clipboardData?.items || []);
+    let added = 0;
+    for (const item of items) {
+      if (!item.type.startsWith("image/")) {
+        continue;
+      }
+      const blob = item.getAsFile();
+      if (!blob) {
+        continue;
+      }
+      const ext = blob.type.split("/")[1] || "png";
+      const file = new File([blob], `clipboard_${Date.now()}_${added}.${ext}`, { type: blob.type });
+      pastedFiles.push(file);
+      addPreview(file);
+      added += 1;
+    }
+    if (added > 0) {
+      event.preventDefault();
+      syncImageInput();
+    }
+  });
+
+  imageInput?.addEventListener("change", () => {
+    selectedFiles = Array.from(imageInput.files || []).filter((file) => !file.name.startsWith("clipboard_"));
+    syncImageInput();
+  });
+
+  applyTemplateButton?.addEventListener("click", async () => {
+    const formData = new FormData();
+    for (const id of ["name", "ip_name", "character_name", "event_name", "name_variants", "product_type", "category", "remark", "cost_price", "stock"]) {
+      formData.append(id, document.querySelector(`#${id}`)?.value || "");
+    }
+    applyTemplateButton.disabled = true;
+    applyTemplateButton.textContent = "生成中...";
+    try {
+      const response = await fetch("/api/generate-copy", { method: "POST", body: formData });
+      if (!response.ok) {
+        throw new Error("生成失败");
+      }
+      const data = await response.json();
+      document.querySelector("#manual_title").value = data.xianyu_title || "";
+      document.querySelector("#manual_description").value = [data.description, data.after_sale, data.shipping_note].filter(Boolean).join("\n\n");
+    } catch (error) {
+      alert(error.message || "生成失败");
+    } finally {
+      applyTemplateButton.disabled = false;
+      applyTemplateButton.textContent = "套用文案模板";
+    }
+  });
+</script>
+{% endblock %}

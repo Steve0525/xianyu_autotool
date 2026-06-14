@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="toolbar">
+  <div>
+    <h1>商品列表</h1>
+    <p>本地保存商品草稿，选择商品后先确认 SKU 和文案，再打开闲鱼页面自动填写。</p>
+  </div>
+  <a class="button primary" href="/products/new">新增商品</a>
+</section>
+
+<section class="panel">
+  <h2>闲鱼链接导入</h2>
+  <form class="link-import-form" action="/import-xianyu-link" method="post">
+    <input
+      name="xianyu_url"
+      type="url"
+      placeholder="粘贴已发布的闲鱼商品链接，例如 https://www.goofish.com/item..."
+      required
+    >
+    <button type="submit">读取并生成草稿</button>
+  </form>
+  <p class="helper-text">会打开一个独立浏览器窗口，尽量读取标题、价格、描述和商品图片，生成后可继续编辑文案和 SKU。</p>
+</section>
+
+<section class="panel">
+  <h2>文本导入</h2>
+  <form class="text-import-form" action="/import-text" method="post">
+    <textarea
+      name="import_text"
+      rows="10"
+      placeholder="直接从表格复制粘贴，支持以下表头：
+货品名称	活动/快闪店名称	角色	所属IP	成本单价（元）	剩余库存	货品图片	货品类型	分类	备注
+新世纪福音战士-2024cafe q版工艺色纸-明日香	PrismaLand	明日香	EVA	22.00	5		q版色纸	盲谷	C
+
+货品图片可以为空；没有售价字段时，会先用成本单价作为价格，后续可在商品编辑页调整。"></textarea>
+    <button type="submit">识别并生成商品</button>
+  </form>
+</section>
+
+{% if products %}
+  <section class="grid">
+    {% for product in products %}
+      <article class="product-card">
+        <div class="thumbs">
+          {% if product.image_paths %}
+            <img src="{{ product.image_paths[0] }}" alt="{{ product.name }}">
+          {% else %}
+            <div class="empty-thumb">无图</div>
+          {% endif %}
+        </div>
+        <div class="product-main">
+          <h2>{{ product.manual_title or product.xianyu_title or product.name }}</h2>
+          <p class="meta">¥{{ "%.2f"|format(product.price) }} · 库存 {{ product.stock }}</p>
+          {% if product.ip_name or product.character_name or product.event_name or product.product_type or product.category %}
+            <p class="meta-sub">
+              {{ product.ip_name }} {{ product.character_name }} {{ product.event_name }}
+              {{ product.product_type }} {{ product.category }}
+            </p>
+          {% endif %}
+          {% if product.source_url %}
+            <p class="meta-sub">来源：<a href="{{ product.source_url }}" target="_blank" rel="noreferrer">查看原链接</a></p>
+          {% endif %}
+          <p class="desc">{{ product.manual_description or product.description }}</p>
+          <div class="actions">
+            <a class="button" href="/products/{{ product.id }}/edit">编辑</a>
+            <a class="button primary" href="/products/{{ product.id }}/publish-preview">发布前确认</a>
+            <form action="/products/{{ product.id }}/duplicate" method="post">
+              <button type="submit">复制</button>
+            </form>
+            <form action="/products/{{ product.id }}/delete" method="post" onsubmit="return confirm('确定删除这个商品？')">
+              <button class="danger" type="submit">删除</button>
+            </form>
+          </div>
+        </div>
+      </article>
+    {% endfor %}
+  </section>
+{% else %}
+  <section class="empty-state">
+    <h2>还没有商品</h2>
+    <p>先新增一个商品，或粘贴表格批量导入。</p>
+  </section>
+{% endif %}
+{% endblock %}

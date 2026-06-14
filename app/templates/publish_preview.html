@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="toolbar">
+  <div>
+    <h1>发布前确认</h1>
+    <p>{% if is_multi_sku %}当前为多规格商品，请确认所有 SKU 后再打开闲鱼填写。{% elif skus|length == 1 %}当前为单规格商品，请确认 SKU 后再打开闲鱼填写。{% else %}当前未设置 SKU，将使用商品基础价格和库存。{% endif %}</p>
+  </div>
+  <a class="button" href="/products/{{ product.id }}/edit">返回编辑</a>
+</section>
+
+<section class="panel">
+  <h2>正式上架文案</h2>
+  <p class="meta">{{ product.manual_title or product.xianyu_title or product.name }}</p>
+  <pre class="preview-text">{{ product.manual_description or product.description }}</pre>
+</section>
+
+<section class="panel">
+  <h2>SKU 确认</h2>
+  {% if skus %}
+    <div class="sku-confirm-list">
+      {% for sku in skus %}
+        <article class="sku-confirm-card">
+          {% if sku.image_path %}
+            <img src="{{ sku.image_path }}" alt="{{ sku.sku_name }}">
+          {% else %}
+            <div class="empty-thumb">无图</div>
+          {% endif %}
+          <div>
+            <h3>{{ sku.sku_name }} {% if sku.is_default %}<span class="status-pill">默认</span>{% endif %}</h3>
+            <p class="meta">¥{{ "%.2f"|format(sku.price) }} · 库存 {{ sku.stock }}</p>
+            {% if sku.remark %}
+              <p>{{ sku.remark }}</p>
+            {% endif %}
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <article class="sku-confirm-card">
+      {% if product.image_paths %}
+        <img src="{{ product.image_paths[0] }}" alt="{{ product.name }}">
+      {% else %}
+        <div class="empty-thumb">无图</div>
+      {% endif %}
+      <div>
+        <h3>单规格</h3>
+        <p class="meta">¥{{ "%.2f"|format(product.price) }} · 库存 {{ product.stock }}</p>
+      </div>
+    </article>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <form action="/products/{{ product.id }}/open-xianyu" method="post">
+    <label class="checkbox-label">
+      <input type="checkbox" required>
+      <span>我已确认标题、描述、价格、库存和 SKU 信息</span>
+    </label>
+    <div class="actions">
+      <button class="primary" type="submit">确认并打开闲鱼填写</button>
+      <a class="button" href="/products/{{ product.id }}/edit">继续编辑</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
