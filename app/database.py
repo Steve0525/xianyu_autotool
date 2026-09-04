@@ -312,6 +312,9 @@ def ensure_activity_tables(conn: sqlite3.Connection) -> None:
             status TEXT NOT NULL DEFAULT 'draft',
             share_token TEXT NOT NULL UNIQUE,
             analysis_error TEXT NOT NULL DEFAULT '',
+            group_mode TEXT NOT NULL DEFAULT 'merged',
+            generate_full_catalog INTEGER NOT NULL DEFAULT 1,
+            generate_actual_stock INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
@@ -338,7 +341,9 @@ def ensure_activity_tables(conn: sqlite3.Connection) -> None:
             suggested_price REAL NOT NULL DEFAULT 0,
             stock INTEGER NOT NULL DEFAULT 1,
             component_count INTEGER NOT NULL DEFAULT 1,
+            group_name TEXT NOT NULL DEFAULT '全部商品',
             source_image_ids TEXT NOT NULL DEFAULT '[]',
+            sku_image_ids TEXT NOT NULL DEFAULT '[]',
             evidence TEXT NOT NULL DEFAULT '',
             confidence REAL NOT NULL DEFAULT 0,
             needs_review INTEGER NOT NULL DEFAULT 1,
@@ -373,6 +378,17 @@ def ensure_activity_tables(conn: sqlite3.Connection) -> None:
     item_columns = {row["name"] for row in conn.execute("PRAGMA table_info(activity_items)").fetchall()}
     if "component_count" not in item_columns:
         conn.execute("ALTER TABLE activity_items ADD COLUMN component_count INTEGER NOT NULL DEFAULT 1")
+    if "group_name" not in item_columns:
+        conn.execute("ALTER TABLE activity_items ADD COLUMN group_name TEXT NOT NULL DEFAULT '全部商品'")
+    if "sku_image_ids" not in item_columns:
+        conn.execute("ALTER TABLE activity_items ADD COLUMN sku_image_ids TEXT NOT NULL DEFAULT '[]'")
+    batch_columns = {row["name"] for row in conn.execute("PRAGMA table_info(activity_batches)").fetchall()}
+    if "group_mode" not in batch_columns:
+        conn.execute("ALTER TABLE activity_batches ADD COLUMN group_mode TEXT NOT NULL DEFAULT 'merged'")
+    if "generate_full_catalog" not in batch_columns:
+        conn.execute("ALTER TABLE activity_batches ADD COLUMN generate_full_catalog INTEGER NOT NULL DEFAULT 1")
+    if "generate_actual_stock" not in batch_columns:
+        conn.execute("ALTER TABLE activity_batches ADD COLUMN generate_actual_stock INTEGER NOT NULL DEFAULT 0")
     generated_columns = {
         row["name"]
         for row in conn.execute("PRAGMA table_info(activity_generated_products)").fetchall()
@@ -417,6 +433,9 @@ def create_activity_batch(
     fixed_fee: float = 10,
     shipping_fee: float = 0,
     round_to: float = 1,
+    group_mode: str = "merged",
+    generate_full_catalog: bool = True,
+    generate_actual_stock: bool = False,
 ) -> int:
     clean_name = name.strip()
     if not clean_name:
@@ -427,8 +446,9 @@ def create_activity_batch(
             INSERT INTO activity_batches (
                 name, event_name, ip_name, notes, markup_rate, fixed_fee,
                 shipping_fee, round_to, share_token
+                , group_mode, generate_full_catalog, generate_actual_stock
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 clean_name,
@@ -440,6 +460,9 @@ def create_activity_batch(
                 max(float(shipping_fee), 0),
                 max(float(round_to), 0.01),
                 secrets.token_urlsafe(12),
+                "by_category" if group_mode == "by_category" else "merged",
+                1 if generate_full_catalog else 0,
+                1 if generate_actual_stock else 0,
             ),
         )
         return int(cur.lastrowid)
@@ -488,6 +511,9 @@ def update_activity_batch(
     round_to: float,
     status: str | None = None,
     analysis_error: str | None = None,
+    group_mode: str | None = None,
+    generate_full_catalog: bool | None = None,
+    generate_actual_stock: bool | None = None,
 ) -> None:
     assignments = [
         "name = ?",
@@ -516,6 +542,15 @@ def update_activity_batch(
     if analysis_error is not None:
         assignments.append("analysis_error = ?")
         values.append(analysis_error)
+    if group_mode is not None:
+        assignments.append("group_mode = ?")
+        values.append("by_category" if group_mode == "by_category" else "merged")
+    if generate_full_catalog is not None:
+        assignments.append("generate_full_catalog = ?")
+        values.append(1 if generate_full_catalog else 0)
+    if generate_actual_stock is not None:
+        assignments.append("generate_actual_stock = ?")
+        values.append(1 if generate_actual_stock else 0)
     values.append(batch_id)
     with get_connection() as conn:
         conn.execute(
@@ -530,7 +565,7 @@ def add_activity_image(
     image_kind: str,
     original_filename: str = "",
 ) -> int:
-    kind = image_kind if image_kind in {"product", "reference"} else "product"
+    kind = image_kind if image_kind in {"product", "gallery", "reference", "sku"} else "gallery"
     with get_connection() as conn:
         cur = conn.execute(
             """
@@ -567,6 +602,10 @@ def list_activity_items(batch_id: int, approved_only: bool = False) -> list[dict
             item["source_image_ids"] = json.loads(item.get("source_image_ids") or "[]")
         except json.JSONDecodeError:
             item["source_image_ids"] = []
+        try:
+            item["sku_image_ids"] = json.loads(item.get("sku_image_ids") or "[]")
+        except json.JSONDecodeError:
+            item["sku_image_ids"] = []
         items.append(item)
     return items
 
@@ -586,9 +625,9 @@ def replace_activity_items(batch_id: int, items: list[dict[str, Any]]) -> None:
                 INSERT INTO activity_items (
                     batch_id, series_name, item_name, character_name, product_type,
                     spec_name, original_price, suggested_price, stock, component_count,
-                    source_image_ids, evidence, confidence, needs_review, approved
+                    group_name, source_image_ids, sku_image_ids, evidence, confidence, needs_review, approved
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     batch_id,
@@ -601,7 +640,9 @@ def replace_activity_items(batch_id: int, items: list[dict[str, Any]]) -> None:
                     max(float(item.get("suggested_price") or 0), 0),
                     max(int(item.get("stock") or 0), 0),
                     max(int(item.get("component_count") or 1), 1),
+                    str(item.get("group_name") or "全部商品").strip() or "全部商品",
                     json.dumps(item.get("source_image_ids") or [], ensure_ascii=False),
+                    json.dumps(item.get("sku_image_ids") or [], ensure_ascii=False),
                     item.get("evidence", ""),
                     min(max(float(item.get("confidence") or 0), 0), 1),
                     1 if item.get("needs_review", True) else 0,
@@ -643,6 +684,8 @@ def update_activity_item(
     suggested_price: float,
     stock: int,
     component_count: int,
+    group_name: str,
+    sku_image_ids: list[int] | None,
     evidence: str,
     approved: bool,
 ) -> None:
@@ -652,7 +695,7 @@ def update_activity_item(
             UPDATE activity_items
             SET series_name = ?, item_name = ?, character_name = ?, product_type = ?,
                 spec_name = ?, original_price = ?, suggested_price = ?, stock = ?,
-                component_count = ?, evidence = ?, needs_review = 0, approved = ?,
+                component_count = ?, group_name = ?, sku_image_ids = ?, evidence = ?, needs_review = 0, approved = ?,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND batch_id = ?
             """,
@@ -666,6 +709,8 @@ def update_activity_item(
                 max(float(suggested_price), 0),
                 max(int(stock), 0),
                 max(int(component_count), 1),
+                group_name.strip() or "全部商品",
+                json.dumps(sku_image_ids or [], ensure_ascii=False),
                 evidence.strip(),
                 1 if approved else 0,
                 item_id,

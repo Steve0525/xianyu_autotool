@@ -82,6 +82,7 @@ from .services.activity_builder import (
     build_chatgpt_activity_prompt,
     chatgpt_image_filename,
     normalize_activity_item_name,
+    parse_chatgpt_activity_payload,
     parse_chatgpt_activity_result,
     suggest_price,
 )
@@ -195,7 +196,14 @@ def create_activity_action(
     fixed_fee: float = Form(10),
     shipping_fee: float = Form(0),
     round_to: float = Form(1),
+    group_mode: str = Form("merged"),
+    generate_full_catalog: str | None = Form(default="1"),
+    generate_actual_stock: str | None = Form(default=None),
 ) -> RedirectResponse:
+    full_catalog = generate_full_catalog == "1"
+    actual_stock = generate_actual_stock == "1"
+    if not full_catalog and not actual_stock:
+        full_catalog = True
     batch_id = create_activity_batch(
         name=name,
         event_name=event_name,
@@ -205,6 +213,9 @@ def create_activity_action(
         fixed_fee=fixed_fee,
         shipping_fee=shipping_fee,
         round_to=round_to,
+        group_mode=group_mode,
+        generate_full_catalog=full_catalog,
+        generate_actual_stock=actual_stock,
     )
     return RedirectResponse(
         f"/activities/{batch_id}?{urlencode({'message': '活动批次已创建，请上传图片'})}",
@@ -226,12 +237,21 @@ def activity_detail(request: Request, batch_id: int) -> HTMLResponse:
             for image_id in item.get("source_image_ids") or []
             if image_id in image_map
         ]
+        item["sku_images"] = [
+            image_map[image_id]
+            for image_id in item.get("sku_image_ids") or []
+            if image_id in image_map
+        ]
+    review_groups: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        review_groups[str(item.get("group_name") or "全部商品")].append(item)
     rule = activity_pricing_rule(batch)
     chatgpt_batches = build_chatgpt_activity_batches(
         images,
         event_name=batch["event_name"],
         ip_name=batch["ip_name"],
         notes=batch["notes"],
+        group_mode=batch.get("group_mode") or "merged",
     )
     generated_products = latest_activity_generated_products(batch_id, include_publish_status=True)
     return templates.TemplateResponse(
@@ -240,8 +260,10 @@ def activity_detail(request: Request, batch_id: int) -> HTMLResponse:
             "request": request,
             "batch": batch,
             "images": images,
-            "product_image_count": sum(image["image_kind"] == "product" for image in images),
+            "product_image_count": sum(image["image_kind"] in {"product", "gallery"} for image in images),
+            "sku_images": [image for image in images if image["image_kind"] == "sku"],
             "items": items,
+            "review_groups": review_groups,
             "pricing_rule": rule,
             "chatgpt_batches": chatgpt_batches,
             "generated_products": generated_products,
@@ -262,6 +284,9 @@ def update_activity_settings_action(
     fixed_fee: float = Form(10),
     shipping_fee: float = Form(0),
     round_to: float = Form(1),
+    group_mode: str = Form("merged"),
+    generate_full_catalog: str | None = Form(default=None),
+    generate_actual_stock: str | None = Form(default=None),
 ) -> RedirectResponse:
     batch = get_activity_batch(batch_id)
     if not batch:
@@ -272,6 +297,10 @@ def update_activity_settings_action(
         shipping_fee=max(shipping_fee, 0),
         round_to=max(round_to, 0.01),
     )
+    full_catalog = generate_full_catalog == "1"
+    actual_stock = generate_actual_stock == "1"
+    if not full_catalog and not actual_stock:
+        full_catalog = True
     update_activity_batch(
         batch_id,
         name=name,
@@ -282,6 +311,9 @@ def update_activity_settings_action(
         fixed_fee=rule.fixed_fee,
         shipping_fee=rule.shipping_fee,
         round_to=rule.round_to,
+        group_mode=group_mode,
+        generate_full_catalog=full_catalog,
+        generate_actual_stock=actual_stock,
     )
     prices = {
         item["id"]: suggest_price(
@@ -301,11 +333,12 @@ async def upload_activity_images_action(
     batch_id: int,
     product_images: list[UploadFile] = File(default=[]),
     reference_images: list[UploadFile] = File(default=[]),
+    sku_images: list[UploadFile] = File(default=[]),
 ) -> RedirectResponse:
     if not get_activity_batch(batch_id):
         raise HTTPException(status_code=404, detail="活动批次不存在")
     saved = 0
-    for image_kind, uploads in (("product", product_images), ("reference", reference_images)):
+    for image_kind, uploads in (("gallery", product_images), ("reference", reference_images), ("sku", sku_images)):
         for upload in uploads:
             original_filename = upload.filename or ""
             path = await save_optional_upload(upload)
@@ -330,6 +363,7 @@ def analyze_activity_action(batch_id: int) -> RedirectResponse:
             event_name=batch["event_name"],
             ip_name=batch["ip_name"],
             notes=batch["notes"],
+            group_mode=batch.get("group_mode") or "merged",
         )
         save_activity_extracted_items(batch, extracted)
     except Exception as exc:
@@ -362,6 +396,7 @@ def download_activity_chatgpt_package(batch_id: int) -> StreamingResponse:
         event_name=batch["event_name"],
         ip_name=batch["ip_name"],
         notes=batch["notes"],
+        group_mode=batch.get("group_mode") or "merged",
     )
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as output:
@@ -408,7 +443,8 @@ def import_activity_chatgpt_result_action(
     images = list_activity_images(batch_id)
     valid_image_ids = {int(image["id"]) for image in images}
     try:
-        extracted = parse_chatgpt_activity_result(chatgpt_result, valid_image_ids)
+        payload = parse_chatgpt_activity_payload(chatgpt_result, valid_image_ids)
+        extracted = payload["items"]
         save_activity_extracted_items(batch, extracted)
     except Exception as exc:
         update_activity_batch(
@@ -454,6 +490,8 @@ def update_activity_item_action(
     suggested_price: float = Form(0),
     stock: int = Form(1),
     component_count: int = Form(1),
+    group_name: str = Form("全部商品"),
+    sku_image_id: int = Form(0),
     evidence: str = Form(""),
     approved: str | None = Form(default=None),
 ) -> Response:
@@ -483,6 +521,8 @@ def update_activity_item_action(
         suggested_price=suggested_price,
         stock=stock,
         component_count=component_count,
+        group_name=group_name,
+        sku_image_ids=[sku_image_id] if sku_image_id > 0 else [],
         evidence=evidence,
         approved=approved == "1",
     )
@@ -558,6 +598,12 @@ async def bulk_update_activity_items_action(
             suggested_price=suggested_price,
             stock=integer("stock", 1),
             component_count=integer("component_count", 1),
+            group_name=field("group_name", "全部商品") or "全部商品",
+            sku_image_ids=(
+                [integer("sku_image_id")]
+                if integer("sku_image_id") > 0
+                else []
+            ),
             evidence=field("evidence"),
             approved=approved,
         )
@@ -624,8 +670,8 @@ def bulk_approve_activity_items_action(
 @app.post("/activities/{batch_id}/import")
 def import_activity_items_action(
     batch_id: int,
-    group_mode: str = Form("by_series"),
-    listing_source_mode: str = Form("actual_photo"),
+    group_mode: str = Form(""),
+    listing_source_mode: str = Form(""),
     merged_product_name: str = Form(""),
 ) -> RedirectResponse:
     batch = get_activity_batch(batch_id)
@@ -635,8 +681,12 @@ def import_activity_items_action(
     if not items:
         return activity_redirect(batch_id, "没有已确认商品，请先确认至少一条商品资料")
     images = {image["id"]: image for image in list_activity_images(batch_id)}
-    mode = "merged" if group_mode == "merged" else "by_series"
-    source_mode = "sku_reference" if listing_source_mode == "sku_reference" else "actual_photo"
+    requested_mode = group_mode or str(batch.get("group_mode") or "merged")
+    mode = "by_category" if requested_mode in {"by_category", "by_series"} else "merged"
+    if listing_source_mode:
+        source_mode = "actual_photo" if listing_source_mode == "actual_photo" else "sku_reference"
+    else:
+        source_mode = "sku_reference" if batch.get("generate_full_catalog", 1) else "actual_photo"
 
     skipped_by_photo_match = 0
     if source_mode == "actual_photo":
@@ -659,10 +709,13 @@ def import_activity_items_action(
     if mode == "merged":
         product_name = merged_product_name.strip() or f"{batch['name']}周边合集"
         for item in items:
-            grouped[activity_special_listing_group(batch, item) or product_name].append(item)
+            grouped[product_name].append(item)
     else:
         for item in items:
-            grouped[activity_special_listing_group(batch, item) or item["series_name"]].append(item)
+            group_name = str(item.get("group_name") or "").strip()
+            if not group_name or group_name == "全部商品":
+                group_name = str(item.get("product_type") or item.get("series_name") or "其他商品").strip()
+            grouped[group_name].append(item)
 
     sku_names_by_group: dict[str, dict[int, str]] = {}
     for group_name, group_items in grouped.items():
@@ -1701,6 +1754,15 @@ def save_activity_extracted_items(batch: dict, extracted: list[dict]) -> None:
         name = re.sub(r"\s+", " ", str(item.get("item_name") or "")).strip()
         name_counts[name.casefold()] += 1
     for item in extracted:
+        if batch.get("group_mode") == "by_category" and (
+            not str(item.get("group_name") or "").strip()
+            or str(item.get("group_name") or "").strip() == "全部商品"
+        ):
+            item["group_name"] = str(
+                item.get("product_type") or item.get("series_name") or "其他商品"
+            ).strip()
+        else:
+            item["group_name"] = str(item.get("group_name") or "全部商品").strip() or "全部商品"
         item["suggested_price"] = suggest_price(
             item["original_price"],
             rule,
@@ -1826,9 +1888,13 @@ def activity_special_listing_group(batch: dict, item: dict) -> str:
 
 
 def activity_item_product_image_path(item: dict, images: dict[int, dict]) -> str:
+    for image_id in item.get("sku_image_ids") or []:
+        image = images.get(int(image_id))
+        if image and image.get("image_kind") == "sku":
+            return str(image.get("image_path") or "")
     for image_id in item.get("source_image_ids") or []:
         image = images.get(int(image_id))
-        if image and image.get("image_kind") == "product":
+        if image and image.get("image_kind") in {"product", "sku"}:
             return str(image.get("image_path") or "")
     return ""
 
@@ -1846,7 +1912,7 @@ def activity_listing_image_ids(
     all_product_ids = {
         int(image_id)
         for image_id, image in images.items()
-        if image.get("image_kind") == "product"
+        if image.get("image_kind") in {"product", "gallery"}
     }
     if source_mode == "sku_reference" or group_mode == "merged":
         return all_product_ids
@@ -1854,7 +1920,7 @@ def activity_listing_image_ids(
         int(image_id)
         for item in items
         for image_id in (item.get("source_image_ids") or [])
-        if images.get(int(image_id), {}).get("image_kind") == "product"
+        if images.get(int(image_id), {}).get("image_kind") in {"product", "gallery"}
     }
     if selected_ids:
         return selected_ids

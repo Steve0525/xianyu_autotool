@@ -67,6 +67,7 @@ class ActivityWorkflowTests(unittest.TestCase):
             [
                 {
                     "series_name": "亚克力系列",
+                    "group_name": "亚克力系列",
                     "item_name": "角色 A",
                     "character_name": "A",
                     "product_type": "立牌",
@@ -82,6 +83,7 @@ class ActivityWorkflowTests(unittest.TestCase):
                 },
                 {
                     "series_name": "亚克力系列",
+                    "group_name": "亚克力系列",
                     "item_name": "角色 B",
                     "character_name": "B",
                     "product_type": "立牌",
@@ -106,7 +108,11 @@ class ActivityWorkflowTests(unittest.TestCase):
         self.assertEqual(offer.status_code, 200)
         self.assertIn("角色 A", offer.text)
 
-        imported = self.client.post(f"/activities/{batch_id}/import", follow_redirects=False)
+        imported = self.client.post(
+            f"/activities/{batch_id}/import",
+            data={"group_mode": "by_category", "listing_source_mode": "sku_reference"},
+            follow_redirects=False,
+        )
         self.assertEqual(imported.status_code, 303)
         [product] = database.list_products()
         self.assertEqual(product["name"], "亚克力系列")
@@ -225,13 +231,105 @@ class ActivityWorkflowTests(unittest.TestCase):
             {product_ids[-1]},
         )
         refreshed_detail = self.client.get(f"/activities/{batch_id}")
-        self.assertIn(f"商品草稿 #{product_ids[0]}", refreshed_detail.text)
-        self.assertIn(f"商品草稿 #{product_ids[1]}", refreshed_detail.text)
-        self.assertLess(
-            refreshed_detail.text.index(f"商品草稿 #{product_ids[1]}"),
-            refreshed_detail.text.index(f"商品草稿 #{product_ids[0]}"),
-        )
+        self.assertIn(f'/products/{product_ids[1]}/edit', refreshed_detail.text)
+        self.assertNotIn(f'/products/{product_ids[0]}/edit', refreshed_detail.text)
         self.assertIn("最新生成", refreshed_detail.text)
+
+    def test_merged_generation_keeps_gallery_reference_and_sku_images_separate(self) -> None:
+        batch_id = database.create_activity_batch(
+            name="三类图片活动",
+            event_name="图片角色测试",
+            group_mode="merged",
+        )
+        for filename, color in (
+            ("gallery-a.jpg", "white"),
+            ("gallery-b.jpg", "gray"),
+            ("reference.jpg", "blue"),
+            ("sku-a.jpg", "red"),
+            ("sku-b.jpg", "green"),
+        ):
+            Image.new("RGB", (800, 1000), color).save(main_module.UPLOAD_DIR / filename)
+        gallery_a = database.add_activity_image(
+            batch_id, "/uploads/gallery-a.jpg", "gallery", "gallery-a.jpg"
+        )
+        gallery_b = database.add_activity_image(
+            batch_id, "/uploads/gallery-b.jpg", "gallery", "gallery-b.jpg"
+        )
+        reference = database.add_activity_image(
+            batch_id, "/uploads/reference.jpg", "reference", "reference.jpg"
+        )
+        sku_a = database.add_activity_image(
+            batch_id, "/uploads/sku-a.jpg", "sku", "sku-a.jpg"
+        )
+        sku_b = database.add_activity_image(
+            batch_id, "/uploads/sku-b.jpg", "sku", "sku-b.jpg"
+        )
+        database.replace_activity_items(
+            batch_id,
+            [
+                {
+                    "series_name": "角色周边",
+                    "group_name": "全部商品",
+                    "item_name": "角色 A 徽章",
+                    "character_name": "角色 A",
+                    "product_type": "徽章",
+                    "spec_name": "商品类型",
+                    "original_price": 20,
+                    "suggested_price": 30,
+                    "stock": 2,
+                    "source_image_ids": [reference],
+                    "sku_image_ids": [sku_a],
+                    "evidence": "资料图标价",
+                    "confidence": 0.99,
+                    "needs_review": False,
+                    "approved": True,
+                },
+                {
+                    "series_name": "角色周边",
+                    "group_name": "全部商品",
+                    "item_name": "角色 B 立牌",
+                    "character_name": "角色 B",
+                    "product_type": "立牌",
+                    "spec_name": "商品类型",
+                    "original_price": 40,
+                    "suggested_price": 50,
+                    "stock": 3,
+                    "source_image_ids": [reference],
+                    "sku_image_ids": [sku_b],
+                    "evidence": "资料图标价",
+                    "confidence": 0.99,
+                    "needs_review": False,
+                    "approved": True,
+                },
+            ],
+        )
+
+        response = self.client.post(
+            f"/activities/{batch_id}/import",
+            data={"group_mode": "merged", "merged_product_name": "角色周边合集"},
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        [product] = database.list_products()
+        self.assertEqual(
+            product["image_paths"],
+            ["/uploads/gallery-a.jpg", "/uploads/gallery-b.jpg"],
+        )
+        self.assertNotIn("/uploads/reference.jpg", product["image_paths"])
+        self.assertNotIn("/uploads/sku-a.jpg", product["image_paths"])
+        skus = {sku["sku_name"]: sku for sku in database.list_skus(product["id"])}
+        self.assertEqual(skus["角色 A 徽章"]["price"], 30)
+        self.assertEqual(skus["角色 A 徽章"]["stock"], 2)
+        self.assertEqual(skus["角色 A 徽章"]["image_path"], "/uploads/sku-a.jpg")
+        self.assertEqual(skus["角色 B 立牌"]["price"], 50)
+        self.assertEqual(skus["角色 B 立牌"]["stock"], 3)
+        self.assertEqual(skus["角色 B 立牌"]["image_path"], "/uploads/sku-b.jpg")
+        self.assertEqual({gallery_a, gallery_b}, {
+            image["id"]
+            for image in database.list_activity_images(batch_id)
+            if image["image_kind"] == "gallery"
+        })
 
     def test_activity_sku_names_are_used_verbatim_when_publish_ready(self) -> None:
         items = [
@@ -301,7 +399,7 @@ class ActivityWorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         images = database.list_activity_images(batch_id)
         self.assertEqual(len(images), 11)
-        self.assertEqual(sum(image["image_kind"] == "product" for image in images), 10)
+        self.assertEqual(sum(image["image_kind"] in {"product", "gallery"} for image in images), 10)
 
     def test_selected_skus_can_be_bulk_updated_without_changing_others(self) -> None:
         product_id = database.create_product(
@@ -366,6 +464,7 @@ class ActivityWorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('data-paste-target="activity-product-images"', response.text)
         self.assertIn('data-paste-target="activity-reference-images"', response.text)
+        self.assertIn('data-paste-target="activity-sku-images"', response.text)
         self.assertIn("点击这里，然后按 Ctrl+V 粘贴图片", response.text)
         self.assertIn("/static/activity_clipboard.js", response.text)
         self.assertIn("bootstrap@5.3.8", response.text)
@@ -544,7 +643,7 @@ class ActivityWorkflowTests(unittest.TestCase):
             },
         )
         detail = self.client.get(f"/activities/{batch_id}")
-        self.assertIn("data-activity-item-form", detail.text)
+        self.assertIn("data-activity-bulk-form", detail.text)
         self.assertIn("/static/activity_item_save.js", detail.text)
 
 

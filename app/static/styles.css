@@ -1413,3 +1413,48 @@ textarea {
 }
 
 
+.activity-pool-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid #dfe5ec;
+  border-radius: 6px;
+  background: #dfe5ec;
+}
+
+.activity-pool-summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fff;
+}
+
+.activity-pool-summary span,
+.activity-group-summary {
+  color: #64748b;
+}
+
+.activity-pool-summary strong {
+  color: #0f766e;
+  font-size: 1.35rem;
+}
+
+.activity-group-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.activity-group-summary > span {
+  padding: 7px 10px;
+  border: 1px solid #dfe5ec;
+  border-radius: 5px;
+  background: #f8fafc;
+}
+
+@media (max-width: 760px) {
+  .activity-pool-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

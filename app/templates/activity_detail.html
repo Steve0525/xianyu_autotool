@@ -5,7 +5,7 @@
   <div class="section-title page-title-row">
     <div>
       <h1>{{ batch.name }}</h1>
-      <p>流程：上传图片 → AI 识别 → 人工确认 → 按系列生成商品 → 发布前确认。</p>
+      <p>流程：确定生成方案 → 上传三类图片 → 建立 SKU 总池 → 审核分组 → 生成商品 → 发布前确认。</p>
     </div>
     <a class="button" href="/activities">返回批次列表</a>
   </div>
@@ -36,6 +36,21 @@
         <label><span>预估运费</span><input name="shipping_fee" type="number" min="0" step="0.01" value="{{ batch.shipping_fee }}"></label>
         <label><span>向上取整单位</span><input name="round_to" type="number" min="0.01" step="0.01" value="{{ batch.round_to }}"></label>
       </div>
+      <div class="row g-3 mt-1">
+        <div class="col-12 col-lg-6">
+          <label class="form-label fw-semibold" for="activity-saved-group-mode">商品链接结构</label>
+          <select class="form-select" id="activity-saved-group-mode" name="group_mode">
+            <option value="merged" {% if batch.group_mode != 'by_category' %}selected{% endif %}>一个链接包含全部商品（默认）</option>
+            <option value="by_category" {% if batch.group_mode == 'by_category' %}selected{% endif %}>按品类拆成多个链接</option>
+          </select>
+          <div class="form-text">这里只决定总池如何分组，不会删减或重复识别 SKU。</div>
+        </div>
+        <div class="col-12 col-lg-6 d-grid gap-2 align-content-start">
+          <span class="form-label fw-semibold mb-0">允许生成的版本</span>
+          <label class="form-check"><input class="form-check-input" name="generate_full_catalog" type="checkbox" value="1" {% if batch.generate_full_catalog %}checked{% endif %}><span class="form-check-label">完整 SKU 目录版</span></label>
+          <label class="form-check"><input class="form-check-input" name="generate_actual_stock" type="checkbox" value="1" {% if batch.generate_actual_stock %}checked{% endif %}><span class="form-check-label">实拍库存匹配版</span></label>
+        </div>
+      </div>
       <div class="actions"><button type="submit">保存并重新报价</button></div>
     </form>
   </section>
@@ -44,12 +59,12 @@
     <h2>2. 上传图片</h2>
     <form action="/activities/{{ batch.id }}/images" method="post" enctype="multipart/form-data" data-clipboard-upload-form>
       <div class="row g-3">
-        <div class="col-12 col-lg-6">
+        <div class="col-12 col-xl-4">
           <div class="card h-100">
             <div class="card-body d-grid gap-2">
-          <label class="form-label fw-semibold mb-0" for="activity-product-images">商品实拍图</label>
+          <label class="form-label fw-semibold mb-0" for="activity-product-images">闲鱼发布主图</label>
           <input class="form-control" id="activity-product-images" name="product_images" type="file" accept="image/*" multiple>
-          <div class="form-text">用于确认你实际要卖的商品，活动阶段数量不限；生成草稿后由你删选最终发布的 9 张图片。</div>
+          <div class="form-text">只进入闲鱼商品图册。可先上传多张，生成草稿后再删选最终 9 张。</div>
           <div class="clipboard-paste-zone" tabindex="0"
                data-paste-target="activity-product-images"
                data-existing-count="{{ product_image_count }}">
@@ -61,7 +76,7 @@
             </div>
           </div>
         </div>
-        <div class="col-12 col-lg-6">
+        <div class="col-12 col-xl-4">
           <div class="card h-100">
             <div class="card-body d-grid gap-2">
           <label class="form-label fw-semibold mb-0" for="activity-reference-images">活动资料 / 价目图</label>
@@ -77,6 +92,21 @@
             </div>
           </div>
         </div>
+        <div class="col-12 col-xl-4">
+          <div class="card h-100">
+            <div class="card-body d-grid gap-2">
+              <label class="form-label fw-semibold mb-0" for="activity-sku-images">SKU 单品实拍图</label>
+              <input class="form-control" id="activity-sku-images" name="sku_images" type="file" accept="image/*" multiple>
+              <div class="form-text">只用于绑定规格图片，不会自动进入闲鱼商品主图。</div>
+              <div class="clipboard-paste-zone" tabindex="0" data-paste-target="activity-sku-images">
+                <strong>点击这里，然后按 Ctrl+V 粘贴图片</strong>
+                <span>支持连续粘贴，也可以把图片拖到这里</span>
+              </div>
+              <div class="form-text" data-status-for="activity-sku-images" aria-live="polite">尚未加入新图片</div>
+              <div class="row row-cols-2 row-cols-sm-3 g-2" data-preview-for="activity-sku-images"></div>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="mt-3"><button class="btn btn-primary" type="submit">上传图片</button></div>
     </form>
@@ -85,7 +115,7 @@
         {% for image in images %}
           <figure>
             <img src="{{ image.image_path }}" alt="{{ image.original_filename }}">
-            <figcaption>#{{ image.id }} · {{ "实拍" if image.image_kind == "product" else "资料" }}</figcaption>
+            <figcaption>#{{ image.id }} · {% if image.image_kind in ['product', 'gallery'] %}发布主图{% elif image.image_kind == 'sku' %}SKU 图{% else %}资料{% endif %}</figcaption>
           </figure>
         {% endfor %}
       </div>
@@ -127,7 +157,7 @@
           <form class="d-grid gap-2" action="/activities/{{ batch.id }}/chatgpt-import" method="post">
             <label class="form-label mb-0" for="chatgpt-result">粘贴 ChatGPT 返回的 JSON</label>
             <textarea class="form-control font-monospace" id="chatgpt-result" name="chatgpt_result" rows="10"
-                      placeholder='{"items": [...]}' required></textarea>
+                      placeholder='{"sku_pool": [...], "groups": [...]}' required></textarea>
             <div><button class="btn btn-success" type="submit">导入为待审核清单</button></div>
           </form>
         </div>
@@ -149,8 +179,8 @@
   <section class="form-section" id="activity-drafts">
     <div class="section-title">
       <div>
-        <h2>3. 商品、规格与报价草稿</h2>
-        <p>先选择最终生成方式，再批量确认可用草稿；确认后的条目才会生成商品链接草稿。</p>
+        <h2>3. SKU 总资料池与链接分组</h2>
+        <p>先检查总池是否不遗漏、不重复，再确认每个 SKU 的规格、价格、库存、SKU 图片和目标分组。</p>
       </div>
       {% if items %}
         <div class="d-flex flex-wrap gap-2">
@@ -170,21 +200,32 @@
     </div>
 
     {% if items %}
+      <div class="activity-pool-summary mb-4">
+        <div><span>SKU 总数</span><strong>{{ items|length }}</strong></div>
+        <div><span>已确认</span><strong>{{ items|selectattr('approved')|list|length }}</strong></div>
+        <div><span>待复核</span><strong>{{ items|selectattr('needs_review')|list|length }}</strong></div>
+        <div><span>当前分组</span><strong>{{ review_groups|length }}</strong></div>
+      </div>
+      <div class="activity-group-summary mb-4">
+        {% for group_name, group_items in review_groups.items() %}
+          <span><strong>{{ group_name }}</strong> · {{ group_items|length }} 个 SKU</span>
+        {% endfor %}
+      </div>
       <form class="card border-primary-subtle mb-4" action="/activities/{{ batch.id }}/import" method="post" data-activity-grouping-form>
         <div class="card-body">
           <div class="row g-3 align-items-end">
             <div class="col-12 col-lg-3">
-              <label class="form-label fw-semibold" for="activity-listing-source-mode">生成依据</label>
+              <label class="form-label fw-semibold" for="activity-listing-source-mode">本次生成版本</label>
               <select class="form-select" id="activity-listing-source-mode" name="listing_source_mode" data-activity-listing-source-mode>
-                <option value="actual_photo">按实物照片匹配生成</option>
-                <option value="sku_reference">按完整 SKU 商品图生成</option>
+                {% if batch.generate_full_catalog %}<option value="sku_reference" selected>完整 SKU 目录版</option>{% endif %}
+                {% if batch.generate_actual_stock %}<option value="actual_photo" {% if not batch.generate_full_catalog %}selected{% endif %}>实拍库存匹配版</option>{% endif %}
               </select>
             </div>
             <div class="col-12 col-lg-3">
               <label class="form-label fw-semibold" for="activity-group-mode">闲鱼商品分组方式</label>
               <select class="form-select" id="activity-group-mode" name="group_mode" data-activity-group-mode>
-                <option value="by_series">按系列拆分（一个系列一个商品）</option>
-                <option value="merged">全部系列合并（生成 1 个商品）</option>
+                <option value="merged" {% if batch.group_mode != 'by_category' %}selected{% endif %}>一个链接包含全部商品（默认）</option>
+                <option value="by_category" {% if batch.group_mode == 'by_category' %}selected{% endif %}>按审核分组生成多个链接</option>
               </select>
             </div>
             <div class="col-12 col-lg-4" data-merged-product-name-field>
@@ -251,6 +292,7 @@
                           </div>
                           <label><span>系列名称</span><input name="item_{{ item.id }}_series_name" value="{{ item.series_name }}" required></label>
                           <label><span>款式名称</span><input name="item_{{ item.id }}_item_name" value="{{ item.item_name }}" required></label>
+                          <label><span>目标链接分组</span><input name="item_{{ item.id }}_group_name" value="{{ item.group_name or '全部商品' }}" required></label>
                           <label><span>识别依据 / 备注</span><textarea name="item_{{ item.id }}_evidence" rows="3">{{ item.evidence }}</textarea></label>
                         </div>
                       </div>
@@ -264,6 +306,15 @@
                         <label><span>独立数</span><input name="item_{{ item.id }}_component_count" type="number" min="1" value="{{ item.component_count or 1 }}"></label>
                         <label><span>官方原价</span><input name="item_{{ item.id }}_original_price" type="number" min="0" step="0.01" value="{{ item.original_price }}"></label>
                         <label><span>建议报价</span><input name="item_{{ item.id }}_suggested_price" type="number" min="0" step="0.01" value="{{ item.suggested_price }}"></label>
+                        <label>
+                          <span>SKU 规格图片</span>
+                          <select name="item_{{ item.id }}_sku_image_id">
+                            <option value="0">暂不绑定</option>
+                            {% for image in sku_images %}
+                              <option value="{{ image.id }}" {% if image.id in item.sku_image_ids %}selected{% endif %}>#{{ image.id }} {{ image.original_filename or 'SKU 图片' }}</option>
+                            {% endfor %}
+                          </select>
+                        </label>
                       </div>
                     </div>
                     <div class="col-12 col-xxl-3">
@@ -272,6 +323,10 @@
                           {% for image in item.source_images %}<img src="{{ image.image_path }}" alt="证据图 #{{ image.id }}">{% endfor %}
                         {% else %}
                           <span class="meta-sub">无证据图</span>
+                        {% endif %}
+                        {% if item.sku_images %}
+                          <span class="meta-sub">已绑定 SKU 图</span>
+                          {% for image in item.sku_images %}<img src="{{ image.image_path }}" alt="SKU 图 #{{ image.id }}">{% endfor %}
                         {% endif %}
                       </div>
                     </div>

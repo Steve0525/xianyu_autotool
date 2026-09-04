@@ -10,6 +10,7 @@ from app.services.activity_builder import (
     build_chatgpt_activity_prompt,
     complete_activity_item_name,
     normalize_extracted_items,
+    parse_chatgpt_activity_payload,
     parse_chatgpt_activity_result,
     pricing_explanation,
     suggest_price,
@@ -119,9 +120,45 @@ class ActivityExtractionNormalizationTests(unittest.TestCase):
         self.assertEqual([len(batch["images"]) for batch in batches], [20, 20, 8])
         self.assertIn("只回复“已记录第 1 批”", batches[0]["prompt"])
         self.assertIn("最后一批（第 3/3 批）", batches[-1]["prompt"])
-        self.assertIn("\"items\"", batches[-1]["prompt"])
+        self.assertIn("\"sku_pool\"", batches[-1]["prompt"])
+        self.assertIn("\"groups\"", batches[-1]["prompt"])
         self.assertIn("图片 I1", batches[-1]["prompt"])
         self.assertIn("图片 I48", batches[-1]["prompt"])
+
+    def test_new_payload_keeps_one_complete_pool_and_maps_groups(self) -> None:
+        payload = parse_chatgpt_activity_payload(
+            json.dumps(
+                {
+                    "sku_pool": [
+                        {
+                            "sku_key": "sku_1",
+                            "series_name": "测试系列",
+                            "item_name": "角色徽章",
+                            "character_name": "角色",
+                            "product_type": "徽章",
+                            "spec_name": "商品类型",
+                            "original_price": 20,
+                            "stock": 1,
+                            "component_count": 1,
+                            "source_image_ids": [1],
+                            "sku_image_ids": [2],
+                            "evidence": "价目与单品图对应",
+                            "confidence": 0.95,
+                            "needs_review": False,
+                        }
+                    ],
+                    "groups": [
+                        {"group_key": "all", "group_name": "全部商品", "sku_keys": ["sku_1"]}
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            valid_image_ids={1, 2},
+        )
+
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["group_name"], "全部商品")
+        self.assertEqual(payload["items"][0]["sku_image_ids"], [2])
 
     def test_normalization_deduplicates_and_marks_unknown_price_for_review(self) -> None:
         items = normalize_extracted_items(

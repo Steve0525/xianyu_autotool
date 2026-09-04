@@ -5,7 +5,7 @@
   <div class="section-title">
     <div>
       <h1>活动建品</h1>
-      <p>上传商品实拍和活动资料图，先生成可修改的商品与报价草稿，再转成现有闲鱼商品。</p>
+      <p>先建立完整 SKU 总资料池，再决定合并为一个链接或按品类拆分，审核后生成闲鱼商品草稿。</p>
     </div>
   </div>
 
@@ -38,6 +38,21 @@
         <label><span>每件商品固定加价</span><input name="fixed_fee" type="number" min="0" step="0.01" value="10"></label>
         <label><span>预估运费</span><input name="shipping_fee" type="number" min="0" step="0.01" value="0"></label>
         <label><span>向上取整单位</span><input name="round_to" type="number" min="0.01" step="0.01" value="1"></label>
+      </div>
+      <h3>默认生成方案</h3>
+      <div class="row g-3">
+        <div class="col-12 col-lg-6">
+          <label class="form-label fw-semibold" for="new-activity-group-mode">商品链接结构</label>
+          <select class="form-select" id="new-activity-group-mode" name="group_mode">
+            <option value="merged" selected>一个链接包含全部商品（默认）</option>
+            <option value="by_category">按品类拆成多个链接</option>
+          </select>
+        </div>
+        <div class="col-12 col-lg-6 d-grid gap-2 align-content-start">
+          <span class="form-label fw-semibold mb-0">允许生成的版本</span>
+          <label class="form-check"><input class="form-check-input" name="generate_full_catalog" type="checkbox" value="1" checked><span class="form-check-label">完整 SKU 目录版</span></label>
+          <label class="form-check"><input class="form-check-input" name="generate_actual_stock" type="checkbox" value="1"><span class="form-check-label">实拍库存匹配版</span></label>
+        </div>
       </div>
       <div class="actions"><button class="primary" type="submit">创建活动批次</button></div>
     </form>

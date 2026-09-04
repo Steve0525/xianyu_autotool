@@ -36,7 +36,7 @@ def suggest_price(original_price: float, rule: PricingRule, component_count: int
 
 def chatgpt_image_filename(image: dict[str, Any]) -> str:
     image_id = int(image["id"])
-    kind = "product" if image.get("image_kind") == "product" else "reference"
+    kind = str(image.get("image_kind") or "gallery")
     original = Path(str(image.get("original_filename") or image.get("image_path") or "image.jpg")).name
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", original) or "image.jpg"
     return f"I{image_id}_{kind}_{safe}"
@@ -47,25 +47,27 @@ def build_chatgpt_activity_prompt(
     event_name: str,
     ip_name: str = "",
     notes: str = "",
+    group_mode: str = "merged",
 ) -> str:
     manifest = "\n".join(
         f"- 图片 I{int(image['id'])}："
-        f"{'商品实拍' if image.get('image_kind') == 'product' else '活动资料/价目说明'}；"
+        f"{_image_kind_label(image.get('image_kind'))}；"
         f"文件名 {chatgpt_image_filename(image)}"
         for image in images
     )
     return f"""
 请分析我随本消息上传的全部商品图片，并严格按下面规则输出闲鱼商品草稿。
 
-{_build_prompt(event_name=event_name, ip_name=ip_name, notes=notes)}
+{_build_prompt(event_name=event_name, ip_name=ip_name, notes=notes, group_mode=group_mode)}
 
 图片清单：
 {manifest or "- 暂无图片"}
 
 请只返回一个 JSON 对象，不要使用 Markdown 代码块，不要补充解释。格式必须是：
 {{
-  "items": [
+  "sku_pool": [
     {{
+      "sku_key": "sku_001",
       "series_name": "同一闲鱼链接使用的系列名称",
       "item_name": "买家看到的 SKU 名称",
       "character_name": "角色名，没有则留空",
@@ -75,9 +77,17 @@ def build_chatgpt_activity_prompt(
       "stock": 1,
       "component_count": 1,
       "source_image_ids": [1, 5],
+      "sku_image_ids": [9],
       "evidence": "实拍图与价目图的对应依据",
       "confidence": 0.9,
       "needs_review": false
+    }}
+  ],
+  "groups": [
+    {{
+      "group_key": "all",
+      "group_name": "全部商品",
+      "sku_keys": ["sku_001"]
     }}
   ]
 }}
@@ -93,6 +103,7 @@ def build_chatgpt_activity_batches(
     ip_name: str = "",
     notes: str = "",
     image_limit: int = CHATGPT_IMAGE_LIMIT,
+    group_mode: str = "merged",
 ) -> list[dict[str, Any]]:
     """Build prompts for sending at most ``image_limit`` images per ChatGPT message."""
     limit = max(int(image_limit or CHATGPT_IMAGE_LIMIT), 1)
@@ -107,14 +118,14 @@ def build_chatgpt_activity_batches(
                 "images": chunks[0],
                 "image_ids": [int(image["id"]) for image in chunks[0]],
                 "prompt": build_chatgpt_activity_prompt(
-                    chunks[0], event_name=event_name, ip_name=ip_name, notes=notes
+                    chunks[0], event_name=event_name, ip_name=ip_name, notes=notes, group_mode=group_mode
                 ),
             }
         ]
 
     all_manifest = "\n".join(
         f"- 图片 I{int(image['id'])}："
-        f"{'商品实拍' if image.get('image_kind') == 'product' else '活动资料/价目说明'}；"
+        f"{_image_kind_label(image.get('image_kind'))}；"
         f"文件名 {chatgpt_image_filename(image)}"
         for image in images
     )
@@ -123,7 +134,7 @@ def build_chatgpt_activity_batches(
     for number, chunk in enumerate(chunks, start=1):
         current_manifest = "\n".join(
             f"- 图片 I{int(image['id'])}："
-            f"{'商品实拍' if image.get('image_kind') == 'product' else '活动资料/价目说明'}；"
+            f"{_image_kind_label(image.get('image_kind'))}；"
             f"文件名 {chatgpt_image_filename(image)}"
             for image in chunk
         )
@@ -132,7 +143,7 @@ def build_chatgpt_activity_batches(
 这是同一个活动识图任务的第 {number}/{total} 批。我本次上传了 {len(chunk)} 张图片。
 请分析并记住本批图片，后续批次会继续在当前对话发送。现在不要输出商品 JSON，完成后只回复“已记录第 {number} 批”。
 
-{_build_prompt(event_name=event_name, ip_name=ip_name, notes=notes)}
+{_build_prompt(event_name=event_name, ip_name=ip_name, notes=notes, group_mode=group_mode)}
 
 本批图片清单：
 {current_manifest}
@@ -141,7 +152,7 @@ def build_chatgpt_activity_batches(
 """.strip()
         else:
             prompt = build_chatgpt_activity_prompt(
-                images, event_name=event_name, ip_name=ip_name, notes=notes
+                images, event_name=event_name, ip_name=ip_name, notes=notes, group_mode=group_mode
             ).replace(
                 "请分析我随本消息上传的全部商品图片，并严格按下面规则输出闲鱼商品草稿。",
                 f"这是同一个活动识图任务的最后一批（第 {number}/{total} 批）。"
@@ -169,6 +180,13 @@ def parse_chatgpt_activity_result(
     raw_text: str,
     valid_image_ids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
+    return parse_chatgpt_activity_payload(raw_text, valid_image_ids)["items"]
+
+
+def parse_chatgpt_activity_payload(
+    raw_text: str,
+    valid_image_ids: set[int] | None = None,
+) -> dict[str, Any]:
     text = str(raw_text or "").strip()
     if not text:
         raise ValueError("请粘贴 ChatGPT 返回的 JSON")
@@ -186,13 +204,35 @@ def parse_chatgpt_activity_result(
             payload = json.loads(text[array_start : array_end + 1])
         else:
             raise ValueError("无法解析 ChatGPT 结果，请确认复制了完整 JSON")
-    raw_items = payload.get("items") if isinstance(payload, dict) else payload
+    raw_items = (
+        payload.get("sku_pool", payload.get("items"))
+        if isinstance(payload, dict)
+        else payload
+    )
     if not isinstance(raw_items, list):
-        raise ValueError("ChatGPT 结果缺少 items 数组")
+        raise ValueError("ChatGPT 结果缺少 sku_pool 数组")
+    group_by_sku: dict[str, str] = {}
+    groups = payload.get("groups") if isinstance(payload, dict) else []
+    if isinstance(groups, list):
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            group_name = str(group.get("group_name") or "全部商品").strip() or "全部商品"
+            for sku_key in group.get("sku_keys") or []:
+                group_by_sku[str(sku_key)] = group_name
+    for index, raw_item in enumerate(raw_items, start=1):
+        if not isinstance(raw_item, dict):
+            continue
+        sku_key = str(raw_item.get("sku_key") or f"sku_{index:03d}")
+        raw_item["sku_key"] = sku_key
+        raw_item["group_name"] = group_by_sku.get(
+            sku_key,
+            str(raw_item.get("group_name") or "全部商品").strip() or "全部商品",
+        )
     items = normalize_extracted_items(raw_items, valid_image_ids)
     if not items:
         raise ValueError("ChatGPT 结果中没有可用的商品条目")
-    return items
+    return {"items": items, "groups": groups if isinstance(groups, list) else []}
 
 
 def complete_activity_item_name(
@@ -294,6 +334,7 @@ def analyze_activity_images(
     ip_name: str = "",
     notes: str = "",
     model: str | None = None,
+    group_mode: str = "merged",
 ) -> list[dict[str, Any]]:
     if not images:
         raise ValueError("请先上传活动图片")
@@ -322,6 +363,7 @@ def analyze_activity_images(
                 event_name=event_name,
                 ip_name=ip_name,
                 notes=notes,
+                group_mode=group_mode,
             )
         )
     valid_image_ids = {int(image["id"]) for image in images}
@@ -336,11 +378,17 @@ def _analyze_image_chunk(
     event_name: str,
     ip_name: str,
     notes: str,
+    group_mode: str = "merged",
 ) -> list[dict[str, Any]]:
     content: list[dict[str, Any]] = [
         {
             "type": "input_text",
-            "text": _build_prompt(event_name=event_name, ip_name=ip_name, notes=notes),
+            "text": _build_prompt(
+                event_name=event_name,
+                ip_name=ip_name,
+                notes=notes,
+                group_mode=group_mode,
+            ),
         }
     ]
     for image in images:
@@ -373,7 +421,7 @@ def _analyze_image_chunk(
         },
     )
     payload = _extract_json(response)
-    return payload.get("items") or []
+    return payload.get("sku_pool") or payload.get("items") or []
 
 
 def normalize_extracted_items(
@@ -420,11 +468,21 @@ def normalize_extracted_items(
                 continue
             if valid_image_ids is None or image_id in valid_image_ids:
                 source_ids.append(image_id)
+        sku_image_ids = []
+        for value in raw.get("sku_image_ids") or []:
+            image_id = _coerce_image_id(value)
+            if image_id is None:
+                continue
+            if valid_image_ids is None or image_id in valid_image_ids:
+                sku_image_ids.append(image_id)
         original_price = max(float(raw.get("original_price") or 0), 0)
         confidence = min(max(float(raw.get("confidence") or 0), 0), 1)
         if existing is not None:
             merged_ids = [*existing["source_image_ids"], *source_ids]
             existing["source_image_ids"] = list(dict.fromkeys(merged_ids))
+            existing["sku_image_ids"] = list(
+                dict.fromkeys([*existing.get("sku_image_ids", []), *sku_image_ids])
+            )
             if existing["original_price"] <= 0 and original_price > 0:
                 existing["original_price"] = original_price
             if confidence > existing["confidence"]:
@@ -460,8 +518,10 @@ def normalize_extracted_items(
                 "spec_name": "商品类型",
                 "original_price": original_price,
                 "stock": max(int(raw.get("stock") or 1), 0),
-                "component_count": component_count,
-                "source_image_ids": list(dict.fromkeys(source_ids)),
+            "component_count": component_count,
+            "group_name": str(raw.get("group_name") or "全部商品").strip() or "全部商品",
+            "source_image_ids": list(dict.fromkeys(source_ids)),
+            "sku_image_ids": list(dict.fromkeys(sku_image_ids)),
                 "evidence": str(raw.get("evidence") or "").strip(),
                 "confidence": confidence,
                 "needs_review": bool(raw.get("needs_review")) or confidence < 0.75 or original_price <= 0,
@@ -479,35 +539,53 @@ def _coerce_image_id(value: Any) -> int | None:
         return int(match.group()) if match else None
 
 
-def _build_prompt(event_name: str, ip_name: str, notes: str) -> str:
+def _image_kind_label(kind: Any) -> str:
+    value = str(kind or "gallery")
+    if value in {"product", "gallery"}:
+        return "闲鱼发布主图"
+    if value == "sku":
+        return "单个 SKU 实拍图"
+    return "活动资料/价目说明"
+
+
+def _build_prompt(event_name: str, ip_name: str, notes: str, group_mode: str = "merged") -> str:
+    grouping_instruction = (
+        "groups 默认只输出一个 group_key=all、group_name=全部商品，并把 sku_pool 中所有 sku_key 全部放入该组。"
+        if group_mode != "by_category"
+        else "groups 按明确商品品类拆分；每个 SKU 必须且只能进入一个组，不得遗漏。"
+    )
     return f"""
-你是二次元活动周边的建品助理。请综合所有图片，整理将要上架的商品草稿。
+你是二次元活动周边的建品助理。请先建立完整 SKU 总资料池，再给出商品链接分组。
 
 已知活动：{event_name or "未知"}
 已知 IP：{ip_name or "未知"}
 补充说明：{notes or "无"}
 
 要求：
-1. 商品实拍图用于判断实际有哪些商品；活动资料/价目图用于读取系列、款式、品类和官方原价。
-2. 同一套可以合并在一个闲鱼链接里的商品使用完全相同的 series_name；series_name 是最终商品链接的主体名称，应包含活动/IP/角色或主题/商品类型，例如“2026轻音少女田井中律场面写冰箱贴”。
-3. item_name 是该商品链接下面的规格值，不是完整商品标题。不要把 series_name 原样重复到 item_name，也不要把 product_type 重复拼接多次。
+1. sku_pool 必须先覆盖资料图中全部可售 SKU，不遗漏、不重复；分组不能改变或删减总池。
+2. 闲鱼发布主图只用于最终商品图册；活动资料/价目图用于读取商品和价格；单个 SKU 实拍图只绑定到对应 SKU 的 sku_image_ids。
+3. {grouping_instruction}
+4. series_name 是商品所属系列资料，不再决定最终拆成几个链接。
+5. item_name 是闲鱼链接下面的规格值，不是完整商品标题。不要把 series_name 原样重复到 item_name，也不要把 product_type 重复拼接多次。
    如果同一个链接只有一个销售规格，item_name 写“商品类型”或“单款”即可；如果是角色/图案款，写“角色/图案 + 必要区分词”。
    盲盒类要把销售方式写清楚：盲抽写“角色/图案/主题 + 商品类型 + 盲抽”，端盒写“角色/图案/主题 + 商品类型 + 端盒”。同一个 item_name 中“盲抽/端盒/商品类型”只能出现一次。
    例如 series_name 为“2026轻音少女田井中律场面写冰箱贴”时，盲抽 SKU 的 item_name 应写“田井中律场面写冰箱贴盲抽”，不要写“田井中律冰箱贴盲抽亚克力冰箱贴盲抽”。
    product_type 单独填写商品类型，例如“冰箱贴”“亚克力冰箱贴”“场面写冰箱贴”；spec_name 统一填写“商品类型”。
-4. original_price 只填写图片中明确出现或能明确对应的人民币价格。无法确认时填 0，禁止猜价。
-5. stock 只有图片明确提供数量时才填写，否则填 1。
-6. source_image_ids 必须引用本次输入中标注的图片编号。
-7. evidence 简短说明依据；不确定、图文对应不清或缺价格时 needs_review=true。
-8. 不要把宣传标题、满赠规则、日期、场贩说明误识别成商品。
-9. 同一张实拍图里如果明确有多个可单卖商品，分别输出单品；若适合作为组合购买，再额外输出组合 SKU。
-10. component_count 表示该 SKU 包含几个独立商品。单品填 1；组合装填实际件数，original_price 填各组件官方原价之和。
-11. 输入图片可能被分批分析；只根据本次看到的资料给出结果，不要补造未出现的款式。
+6. original_price 只填写图片中明确出现或能明确对应的人民币价格。无法确认时填 0，禁止猜价。
+7. stock 只有图片明确提供数量时才填写，否则填 1。
+8. source_image_ids 是识别证据；sku_image_ids 只能填写“单个 SKU 实拍图”的编号，不能放发布主图或资料图。
+9. evidence 简短说明依据；不确定、图文对应不清或缺价格时 needs_review=true。
+10. 满赠商品也要进入 sku_pool，不要把宣传标题、日期或场贩说明误识别成商品。
+11. 盲抽与端盒是两个销售 SKU；不要凭角色图把盲抽错误展开成确定款。
+12. component_count 表示该 SKU 包含几个独立商品。单品填 1；组合装填实际件数，original_price 填各组件官方原价之和。
+13. 每个 sku_key 必须唯一；groups 引用的 sku_key 必须来自 sku_pool，并确保全部 SKU 恰好被引用一次。
+14. 输入图片可能被分批分析；只根据本次看到的资料给出结果，不要补造未出现的款式。
 """.strip()
 
 
 def _activity_schema() -> dict[str, Any]:
     item_properties = {
+        "sku_key": {"type": "string"},
         "series_name": {"type": "string"},
         "item_name": {"type": "string"},
         "character_name": {"type": "string"},
@@ -517,6 +595,7 @@ def _activity_schema() -> dict[str, Any]:
         "stock": {"type": "integer", "minimum": 0},
         "component_count": {"type": "integer", "minimum": 1},
         "source_image_ids": {"type": "array", "items": {"type": "integer"}},
+        "sku_image_ids": {"type": "array", "items": {"type": "integer"}},
         "evidence": {"type": "string"},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "needs_review": {"type": "boolean"},
@@ -524,9 +603,9 @@ def _activity_schema() -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["items"],
+        "required": ["sku_pool", "groups"],
         "properties": {
-            "items": {
+            "sku_pool": {
                 "type": "array",
                 "items": {
                     "type": "object",
@@ -534,7 +613,20 @@ def _activity_schema() -> dict[str, Any]:
                     "required": list(item_properties),
                     "properties": item_properties,
                 },
-            }
+            },
+            "groups": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["group_key", "group_name", "sku_keys"],
+                    "properties": {
+                        "group_key": {"type": "string"},
+                        "group_name": {"type": "string"},
+                        "sku_keys": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
         },
     }
 
