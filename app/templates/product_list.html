@@ -24,6 +24,31 @@
 </section>
 
 <section class="panel">
+  <h2>活动 SKU 清单导入</h2>
+  <form class="text-import-form" action="/import-activity-skus" method="post">
+    <input name="product_name" placeholder="商品标题 / 活动商品名，例如：PrismaLand GBC 快闪周边" required>
+    <div class="form-row">
+      <input name="ip_name" placeholder="IP，可选，例如 Girls Band Cry">
+      <input name="event_name" placeholder="活动/快闪名称，可选">
+    </div>
+    <div class="form-row">
+      <input name="product_type" placeholder="规格名，默认商品类型">
+      <input name="default_stock" type="number" min="0" value="1" placeholder="每个 SKU 默认库存">
+    </div>
+    <textarea
+      name="base_description"
+      rows="4"
+      placeholder="基础文案，可选。系统会把商品标题和 SKU 价格清单一起写入宝贝描述，后续可继续编辑。"></textarea>
+    <textarea
+      name="sku_price_text"
+      rows="10"
+      placeholder="每行一个 SKU，左边名称，右边价格。支持从表格复制两列：&#10;babyQ毛绒玩偶	44&#10;单肩斜挎出行包	70&#10;色纸	22"></textarea>
+    <button type="submit">生成一个多 SKU 商品</button>
+  </form>
+  <p class="helper-text">适合把 ChatGPT 整理出的活动商品名 + 售价清单直接变成一个闲鱼多规格商品，图片可以生成后再补。</p>
+</section>
+
+<section class="panel">
   <h2>文本导入</h2>
   <form class="text-import-form" action="/import-text" method="post">
     <textarea

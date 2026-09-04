@@ -1,4 +1,7 @@
 .venv/
+.test-deps/
+.workbuddy/
+%SystemDrive%/
 __pycache__/
 *.pyc
 *.pyo
@@ -9,8 +12,13 @@ data/secrets/*
 data/imports/*
 !data/imports/.gitkeep
 data/feishu_backups/
+data/backups/
+data/product_image_tool_check/
+data/publish-diagnostics/
+data/publish-images/
 uploads/*
 !uploads/.gitkeep
 browser-profile/
+browser-profiles/
 source-browser-profile/
 logs/

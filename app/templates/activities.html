@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="form-shell">
+  <div class="section-title">
+    <div>
+      <h1>活动建品</h1>
+      <p>上传商品实拍和活动资料图，先生成可修改的商品与报价草稿，再转成现有闲鱼商品。</p>
+    </div>
+  </div>
+
+  <section class="form-section">
+    <h2>新建活动批次</h2>
+    <form class="product-form" action="/activities" method="post">
+      <div class="form-row">
+        <label>
+          <span>批次名称</span>
+          <input name="name" required placeholder="例如：BW2026 第一批">
+        </label>
+        <label>
+          <span>活动名称</span>
+          <input name="event_name" placeholder="例如：BilibiliWorld 2026">
+        </label>
+      </div>
+      <div class="form-row">
+        <label>
+          <span>IP</span>
+          <input name="ip_name" placeholder="可留空，识图后补充">
+        </label>
+        <label>
+          <span>补充说明</span>
+          <input name="notes" placeholder="预售、限购、套装关系等">
+        </label>
+      </div>
+      <h3>初始定价规则</h3>
+      <div class="activity-pricing-grid">
+        <label><span>加价比例（%）</span><input name="markup_percent" type="number" min="0" step="1" value="0"></label>
+        <label><span>每件商品固定加价</span><input name="fixed_fee" type="number" min="0" step="0.01" value="10"></label>
+        <label><span>预估运费</span><input name="shipping_fee" type="number" min="0" step="0.01" value="0"></label>
+        <label><span>向上取整单位</span><input name="round_to" type="number" min="0.01" step="0.01" value="1"></label>
+      </div>
+      <div class="actions"><button class="primary" type="submit">创建活动批次</button></div>
+    </form>
+  </section>
+
+  <section class="form-section">
+    <h2>已有批次</h2>
+    {% if batches %}
+      <div class="activity-batch-list">
+        {% for batch in batches %}
+          <a class="activity-batch-card" href="/activities/{{ batch.id }}">
+            <div>
+              <strong>{{ batch.name }}</strong>
+              <p>{{ batch.event_name or "未填写活动" }} · {{ batch.ip_name or "未填写 IP" }}</p>
+            </div>
+            <span>{{ batch.image_count or 0 }} 图 · {{ batch.item_count or 0 }} 款 · {{ batch.approved_count or 0 }} 已确认</span>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="meta">还没有活动批次。</p>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}

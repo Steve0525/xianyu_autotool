@@ -1,0 +1,4 @@
+numpy>=1.26
+opencv-python>=4.9
+Pillow>=10.0
+openai>=2.0.0

@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="toolbar">
+  <div>
+    <h1>采集批次 #{{ batch.id }}</h1>
+    <p>来源账号：{{ batch.source_account_name }} · 状态：{{ batch.status }} · 页码：{{ batch.current_page }}/{{ batch.total_pages or '?' }} · {% if batch.detail_limit %}试采 {{ batch.detail_limit }} 条{% else %}全量详情{% endif %}</p>
+  </div>
+  <a class="button" href="/collection-batches">返回批次列表</a>
+</section>
+
+{% if batch.error_message %}
+  <section class="panel danger-panel"><strong>{{ batch.error_message }}</strong></section>
+{% endif %}
+
+<section class="stats-grid">
+  <div><strong>{{ batch.total_scanned }}</strong><span>扫描</span></div>
+  <div><strong>{{ batch.eligible_count }}</strong><span>详情完整/已导入</span></div>
+  <div><strong>{{ selectable_count }}</strong><span>可自行勾选</span></div>
+  <div><strong>{{ batch.excluded_special_count }}</strong><span>专拍隔离</span></div>
+  <div><strong>{{ risk_warning_count }}</strong><span>风险提示</span></div>
+  <div><strong>{{ batch.incomplete_count }}</strong><span>待采详情</span></div>
+  <div><strong>{{ batch.failed_count }}</strong><span>失败</span></div>
+</section>
+
+<section class="panel batch-actions">
+  <form action="/collection-batches/{{ batch.id }}/resume" method="post">
+    <button type="submit">启动 / 恢复采集</button>
+  </form>
+  {% if batch.status != 'running' %}
+    <form action="/collection-batches/{{ batch.id }}/refresh-trial-details" method="post">
+      <button type="submit">重新采集已保存选择</button>
+    </form>
+  {% endif %}
+  <form action="/collection-batches/{{ batch.id }}/import-trial" method="post">
+    <button class="primary" type="submit">导入已保存选择</button>
+  </form>
+  {% if batch.detail_limit %}
+    <form action="/collection-batches/{{ batch.id }}/complete-details" method="post" onsubmit="return confirm('确认试验商品均已发布成功，并开始补全剩余商品详情？')">
+      <button type="submit">试发布通过，补全剩余详情</button>
+    </form>
+  {% endif %}
+  <form action="/collection-batches/{{ batch.id }}/import-all" method="post" onsubmit="return confirm('确认试验商品均已成功发布，并导入全部详情完整商品？')">
+    <button type="submit">试验通过后全量导入</button>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="section-title">
+    <div>
+      <h2>采集结果</h2>
+      <p>共 {{ items|length }} 条，除标题包含【专拍】外均可自行勾选。风险、无库存和缺字段只作提示；建议先重新采集已选详情，再导入。</p>
+    </div>
+  </div>
+  <form action="/collection-batches/{{ batch.id }}/trial-selection" method="post">
+    <div class="collection-controls">
+      <input id="collection-search" type="search" placeholder="搜索标题或商品 ID">
+      <select id="collection-status-filter">
+        <option value="all">全部状态</option>
+        <option value="selected">只看已勾选</option>
+        <option value="eligible">详情完整</option>
+        <option value="imported">已导入</option>
+        <option value="incomplete">待采详情</option>
+        <option value="risk">有风险提示</option>
+        <option value="excluded_special">专拍隔离</option>
+      </select>
+      <button id="select-visible" type="button">全选当前筛选结果</button>
+      <button id="clear-visible" type="button">取消当前筛选结果</button>
+      <span id="collection-count" class="meta-sub">已勾选 {{ selected_count }} / 可选 {{ selectable_count }}</span>
+    </div>
+    <div class="collection-table-wrap collection-table-expanded">
+      <table class="collection-table">
+        <thead>
+          <tr><th>选择</th><th>商品</th><th>价格</th><th>库存</th><th>规格/图片</th><th>状态</th><th>提示</th><th>导入</th></tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+            <tr class="status-{{ item.status }} collection-item-row"
+                data-status="{{ item.status }}"
+                data-risk="{{ 1 if item.risk_flags else 0 }}"
+                data-search="{{ (item.title ~ ' ' ~ item.source_item_id)|lower }}">
+              <td>
+                {% if item.status != 'excluded_special' %}
+                  <input class="collection-checkbox" type="checkbox" name="item_ids" value="{{ item.id }}" {% if item.is_trial %}checked{% endif %}>
+                {% else %}
+                  隔离
+                {% endif %}
+              </td>
+              <td>
+                <strong>{{ item.title }}</strong>
+                <div class="meta-sub">ID {{ item.source_item_id }} · {{ item.created_time }}</div>
+              </td>
+              <td>¥{{ "%.2f"|format(item.price_min) }}{% if item.price_max != item.price_min %}–{{ "%.2f"|format(item.price_max) }}{% endif %}</td>
+              <td>{{ item.stock if item.stock is not none else '-' }}</td>
+              <td>{{ item.sku_items|length }} SKU / {{ item.image_paths|length }} 图</td>
+              <td><span class="status-pill">{{ item.status }}</span></td>
+              <td>
+                {{ item.exclusion_reason or item.detail_error }}
+                {% if item.risk_flags %}<div class="risk-text">风险提示：{{ item.risk_flags|join(', ') }}</div>{% endif %}
+                {% if item.missing_fields %}<div class="risk-text">待补：{{ item.missing_fields|join(', ') }}</div>{% endif %}
+              </td>
+              <td>
+                {% if item.imported_product_id %}<a href="/products/{{ item.imported_product_id }}/edit">商品 #{{ item.imported_product_id }}</a>{% else %}-{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="actions collection-selection-actions">
+      <button type="submit">保存勾选</button>
+      <button type="submit" formaction="/collection-batches/{{ batch.id }}/refresh-trial-details">重新采集已勾选详情</button>
+      <button class="primary" type="submit" formaction="/collection-batches/{{ batch.id }}/import-trial">导入已勾选商品</button>
+    </div>
+  </form>
+</section>
+
+<script>
+  (() => {
+    const search = document.querySelector("#collection-search");
+    const filter = document.querySelector("#collection-status-filter");
+    const rows = [...document.querySelectorAll(".collection-item-row")];
+    const count = document.querySelector("#collection-count");
+    const visibleRows = () => rows.filter((row) => row.style.display !== "none");
+    const updateCount = () => {
+      const selected = document.querySelectorAll(".collection-checkbox:checked").length;
+      count.textContent = `已勾选 ${selected} · 当前显示 ${visibleRows().length} · 可选 {{ selectable_count }}`;
+    };
+    const applyFilter = () => {
+      const query = search.value.trim().toLowerCase();
+      const status = filter.value;
+      rows.forEach((row) => {
+        const checkbox = row.querySelector(".collection-checkbox");
+        const matchesText = !query || row.dataset.search.includes(query);
+        const matchesStatus = status === "all"
+          || (status === "selected" && checkbox?.checked)
+          || (status === "risk" && row.dataset.risk === "1")
+          || row.dataset.status === status;
+        row.style.display = matchesText && matchesStatus ? "" : "none";
+      });
+      updateCount();
+    };
+    search.addEventListener("input", applyFilter);
+    filter.addEventListener("change", applyFilter);
+    document.querySelectorAll(".collection-checkbox").forEach((checkbox) => checkbox.addEventListener("change", () => {
+      if (filter.value === "selected") applyFilter(); else updateCount();
+    }));
+    document.querySelector("#select-visible").addEventListener("click", () => {
+      visibleRows().forEach((row) => { const checkbox = row.querySelector(".collection-checkbox"); if (checkbox) checkbox.checked = true; });
+      updateCount();
+    });
+    document.querySelector("#clear-visible").addEventListener("click", () => {
+      visibleRows().forEach((row) => { const checkbox = row.querySelector(".collection-checkbox"); if (checkbox) checkbox.checked = false; });
+      if (filter.value === "selected") applyFilter(); else updateCount();
+    });
+    applyFilter();
+  })();
+</script>
+
+{% if batch.status in ['pending', 'running'] %}
+  <script>window.setTimeout(() => window.location.reload(), 3000);</script>
+{% endif %}
+{% endblock %}

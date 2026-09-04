@@ -4,63 +4,212 @@
 <section class="toolbar">
   <div>
     <h1>发布前确认</h1>
-    <p>{% if is_multi_sku %}当前为多规格商品，请确认所有 SKU 后再打开闲鱼填写。{% elif skus|length == 1 %}当前为单规格商品，请确认 SKU 后再打开闲鱼填写。{% else %}当前未设置 SKU，将使用商品基础价格和库存。{% endif %}</p>
+    <p>这里展示的是最终会填写到闲鱼发布页的内容：图片、宝贝描述、分类、规格、价格库存和发货设置。</p>
   </div>
   <a class="button" href="/products/{{ product.id }}/edit">返回编辑</a>
 </section>
 
+{% if draft.errors %}
+  <section class="panel validation-panel danger-panel">
+    <h2>不可上架</h2>
+    <ul>
+      {% for error in draft.errors %}
+        <li>{{ error }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if draft.warnings %}
+  <section class="panel validation-panel warning-panel">
+    <h2>风险提醒</h2>
+    <ul>
+      {% for warning in draft.warnings %}
+        <li>{{ warning }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
 <section class="panel">
-  <h2>正式上架文案</h2>
-  <p class="meta">{{ product.manual_title or product.xianyu_title or product.name }}</p>
-  <pre class="preview-text">{{ product.manual_description or product.description }}</pre>
+  <div class="section-title">
+    <div>
+      <h2>1. 商品图片</h2>
+      <p>闲鱼宝贝图片，第一张会作为主图。</p>
+    </div>
+    <span class="status-pill">{{ draft.images|length }} 张</span>
+  </div>
+  {% if draft.images %}
+    <div class="publish-image-grid">
+      {% for image in draft.images %}
+        <article class="publish-image-card {% if not image.exists %}missing{% endif %}">
+          <img src="{{ image.path }}" alt="商品图片 {{ loop.index }}">
+          <span>{% if image.is_primary %}主图{% else %}图 {{ loop.index }}{% endif %}</span>
+          {% if not image.exists %}
+            <strong>文件不存在</strong>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-copy">还没有商品图片。</p>
+  {% endif %}
 </section>
 
 <section class="panel">
-  <h2>SKU 确认</h2>
-  {% if skus %}
-    <div class="sku-confirm-list">
-      {% for sku in skus %}
-        <article class="sku-confirm-card">
-          {% if sku.image_path %}
-            <img src="{{ sku.image_path }}" alt="{{ sku.sku_name }}">
-          {% else %}
-            <div class="empty-thumb">无图</div>
-          {% endif %}
-          <div>
-            <h3>{{ sku.sku_name }} {% if sku.is_default %}<span class="status-pill">默认</span>{% endif %}</h3>
-            <p class="meta">¥{{ "%.2f"|format(sku.price) }} · 库存 {{ sku.stock }}</p>
-            {% if sku.remark %}
-              <p>{{ sku.remark }}</p>
-            {% endif %}
+  <div class="section-title">
+    <div>
+      <h2>2. 宝贝描述</h2>
+      <p>标题、正文、售后和发货说明都合并在这里。</p>
+    </div>
+    <span class="status-pill">{{ draft.description_length }}/1500</span>
+  </div>
+  <pre class="preview-text">{{ draft.description }}</pre>
+</section>
+
+<section class="panel">
+  <h2>3. 属性规格 / 分类</h2>
+  <div class="publish-kv">
+    <span>分类</span>
+    <strong>{{ draft.category }}</strong>
+  </div>
+  <p class="meta-sub">当前先固定使用“其他闲置”，避免网页端不支持部分分类导致无法发布。</p>
+</section>
+
+<section class="panel">
+  <div class="section-title">
+    <div>
+      <h2>4. 商品规格</h2>
+      <p>多规格时，先在闲鱼创建规格组和规格值，再填写每个 SKU 的价格库存。</p>
+    </div>
+    <span class="status-pill">{% if draft.is_multi_sku %}多规格{% else %}单规格{% endif %}</span>
+  </div>
+  {% if draft.spec_groups %}
+    <div class="spec-group-list">
+      {% for group in draft.spec_groups %}
+        <article class="spec-group-card">
+          <h3>{{ group.name }}</h3>
+          <div class="spec-tags">
+            {% for value in group["values"] %}
+              <span>{{ value }}</span>
+            {% endfor %}
           </div>
         </article>
       {% endfor %}
     </div>
   {% else %}
-    <article class="sku-confirm-card">
-      {% if product.image_paths %}
-        <img src="{{ product.image_paths[0] }}" alt="{{ product.name }}">
-      {% else %}
-        <div class="empty-thumb">无图</div>
-      {% endif %}
-      <div>
-        <h3>单规格</h3>
-        <p class="meta">¥{{ "%.2f"|format(product.price) }} · 库存 {{ product.stock }}</p>
-      </div>
-    </article>
+    <p class="empty-copy">当前为单规格商品，不需要填写规格组。</p>
   {% endif %}
 </section>
 
 <section class="panel">
+  <h2>5. 商品价格 / 库存</h2>
+  <div class="publish-sku-table">
+    <div class="publish-sku-head">
+      <span>规格</span>
+      <span>价格</span>
+      <span>库存</span>
+      <span>SKU 图片</span>
+    </div>
+    {% for sku in draft.sku_items %}
+      <div class="publish-sku-row">
+        <span>
+          {% if sku.spec_values %}
+            {% for key, value in sku.spec_values.items() %}
+              {{ key }}={{ value }}{% if not loop.last %} / {% endif %}
+            {% endfor %}
+          {% else %}
+            {{ sku.name }}
+          {% endif %}
+        </span>
+        <strong>¥{{ "%.2f"|format(sku.price) }}</strong>
+        <strong>{{ sku.stock }}</strong>
+        <span>
+          {% if sku.image_path %}
+            {% if sku.image_exists %}有图{% else %}图片缺失{% endif %}
+          {% else %}
+            无
+          {% endif %}
+        </span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>6. 服务 / 发货设置</h2>
+  <div class="publish-kv-grid">
+    <div class="publish-kv">
+      <span>发货方式</span>
+      <strong>{{ draft.shipping_settings.mode }}</strong>
+    </div>
+    <div class="publish-kv">
+      <span>所在地</span>
+      <strong>{{ draft.shipping_settings.location }}</strong>
+    </div>
+    <div class="publish-kv">
+      <span>服务</span>
+      <strong>{{ draft.shipping_settings.service_options }}</strong>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
   <form action="/products/{{ product.id }}/open-xianyu" method="post">
+    <div>
+      <strong>目标闲鱼账号（可多选，同时发布）</strong>
+      <div class="account-select-grid">
+        {% for account in accounts %}
+          {% if account.purpose in ['target', 'both'] %}
+            <label class="checkbox-label account-select-card">
+              <input type="checkbox" name="target_account_ids" value="{{ account.id }}" {% if loop.index <= 2 %}checked{% endif %}>
+              <span>{{ account.name }}（{{ account.login_status }}）</span>
+            </label>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <p class="meta-sub">默认勾选前两个发布账号；每个账号会创建独立任务，并使用各自的登录状态和浏览器目录。</p>
+    </div>
     <label class="checkbox-label">
-      <input type="checkbox" required>
-      <span>我已确认标题、描述、价格、库存和 SKU 信息</span>
+      <input type="checkbox" required {% if not draft.can_publish %}disabled{% endif %}>
+      <span>我已确认以上最终发布内容</span>
     </label>
     <div class="actions">
-      <button class="primary" type="submit">确认并打开闲鱼填写</button>
+      <button class="primary" type="submit" {% if not draft.can_publish or not accounts %}disabled{% endif %}>确认并同步到所选账号</button>
       <a class="button" href="/products/{{ product.id }}/edit">继续编辑</a>
     </div>
   </form>
 </section>
+
+{% if publish_jobs %}
+<section class="panel">
+  <h2>发布任务记录</h2>
+  <div class="publish-job-list">
+    {% for job in publish_jobs %}
+      <article class="publish-job-card">
+        <div class="publish-job-header">
+          <div class="publish-job-title">
+            <strong>#{{ job.id }} · {{ job.target_account_name }}</strong>
+            {% if job.target_item_id %}<span>新商品 ID：{{ job.target_item_id }}</span>{% endif %}
+          </div>
+          <div class="publish-job-actions">
+            <span class="status-pill">{{ job.status }}</span>
+            {% if job.status == 'needs_review' %}
+              <form action="/publish-jobs/{{ job.id }}/mark-published" method="post" onsubmit="return confirm('确认你已经在闲鱼页面人工点击发布，并看到发布成功？')">
+                <button type="submit">确认已人工发布</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+        {% if job.error_message %}
+          <details class="publish-job-error">
+            <summary>查看失败原因</summary>
+            <pre>{{ job.error_message }}</pre>
+          </details>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,50 @@
+{
+  "ai_result": {
+    "task_type": "采购入库",
+    "purchase_date": "2026-06-18",
+    "activity_name": "示例快闪店",
+    "receipt_total_amount": 45.0,
+    "receipt_total_quantity": 1,
+    "task_idempotency_key": "receipt-multi-candidate-20260618",
+    "task_record_id": "aitask_multi_001",
+    "review_status": "审核通过",
+    "items": [
+      {
+        "line_no": 1,
+        "raw_text": "鹿目圆 立牌 1 x 45",
+        "recognized_name": "鹿目圆 立牌",
+        "normalized_name": "鹿目圆 立牌",
+        "character": "鹿目圆",
+        "ip": "魔法少女小圆",
+        "goods_type": "亚克力立牌",
+        "barcode": "",
+        "quantity": 1,
+        "unit_price": 45,
+        "line_amount": 45
+      }
+    ]
+  },
+  "sku_records": [
+    {
+      "record_id": "rec_sku_madoka_stand_a",
+      "name": "鹿目圆 亚克力立牌A",
+      "activity_name": "示例快闪店",
+      "character": "鹿目圆",
+      "ip": "魔法少女小圆",
+      "goods_type": "亚克力立牌",
+      "barcode": "",
+      "status": "启用"
+    },
+    {
+      "record_id": "rec_sku_madoka_stand_b",
+      "name": "鹿目圆 亚克力立牌B",
+      "activity_name": "示例快闪店",
+      "character": "鹿目圆",
+      "ip": "魔法少女小圆",
+      "goods_type": "亚克力立牌",
+      "barcode": "",
+      "status": "启用"
+    }
+  ]
+}
+

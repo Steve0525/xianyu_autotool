@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="toolbar">
+  <div>
+    <h1>下架商品恢复</h1>
+    <p>从来源账号的卖家工作台采集下架商品，先筛查，再试验导入和发布。</p>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>新建采集批次</h2>
+  {% if accounts %}
+    <form action="/collection-batches" method="post" class="form-row">
+      <select name="source_account_id" required>
+        <option value="">选择来源账号</option>
+        {% for account in accounts %}
+          {% if account.purpose in ['source', 'both'] %}
+            <option value="{{ account.id }}">{{ account.name }}（{{ account.login_status }}）</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+      <select name="detail_limit">
+        <option value="8" selected>先试采 8 条（推荐）</option>
+        <option value="5">先试采 5 条</option>
+        <option value="10">先试采 10 条</option>
+        <option value="0">直接采集全部详情</option>
+      </select>
+      <button class="primary" type="submit">开始采集下架商品</button>
+    </form>
+    <p class="helper-text">采集只读取商品，不会编辑、删除或重新发布账号 A 的内容。</p>
+  {% else %}
+    <p>请先到<a href="/accounts">闲鱼账号</a>创建来源账号。</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>采集批次</h2>
+  {% if batches %}
+    <div class="batch-list">
+      {% for batch in batches %}
+        <a class="batch-card" href="/collection-batches/{{ batch.id }}">
+          <strong>批次 #{{ batch.id }} · {{ batch.source_account_name }}</strong>
+          <span class="status-pill">{{ batch.status }}</span>
+          <span>进度 {{ batch.current_page }}/{{ batch.total_pages or '?' }} 页</span>
+          <span>已扫描 {{ batch.total_scanned }} · 合格 {{ batch.eligible_count }} · 风险 {{ batch.risk_count }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-copy">还没有采集批次。</p>
+  {% endif %}
+</section>
+{% endblock %}

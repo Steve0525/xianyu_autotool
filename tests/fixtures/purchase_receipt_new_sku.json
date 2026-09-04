@@ -1,0 +1,40 @@
+{
+  "ai_result": {
+    "task_type": "采购入库",
+    "purchase_date": "2026-06-18",
+    "activity_name": "示例快闪店",
+    "receipt_total_amount": 58.0,
+    "receipt_total_quantity": 1,
+    "task_idempotency_key": "receipt-new-sku-20260618",
+    "task_record_id": "aitask_new_001",
+    "review_status": "审核通过",
+    "items": [
+      {
+        "line_no": 1,
+        "raw_text": "新品吧唧 晓美焰 1 x 58",
+        "recognized_name": "晓美焰 新品吧唧",
+        "normalized_name": "晓美焰 新品吧唧",
+        "character": "晓美焰",
+        "ip": "魔法少女小圆",
+        "goods_type": "徽章",
+        "barcode": "",
+        "quantity": 1,
+        "unit_price": 58,
+        "line_amount": 58
+      }
+    ]
+  },
+  "sku_records": [
+    {
+      "record_id": "rec_sku_other",
+      "name": "鹿目圆 亚克力立牌",
+      "activity_name": "示例快闪店",
+      "character": "鹿目圆",
+      "ip": "魔法少女小圆",
+      "goods_type": "亚克力立牌",
+      "barcode": "SKU-0001",
+      "status": "启用"
+    }
+  ]
+}
+

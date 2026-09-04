@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="form-shell wide activity-shell">
+  <div class="section-title page-title-row">
+    <div>
+      <h1>{{ batch.name }}</h1>
+      <p>流程：上传图片 → AI 识别 → 人工确认 → 按系列生成商品 → 发布前确认。</p>
+    </div>
+    <a class="button" href="/activities">返回批次列表</a>
+  </div>
+
+  {% if batch.analysis_error %}
+    <div class="activity-warning">最近一次识图失败：{{ batch.analysis_error }}</div>
+  {% endif %}
+
+  <section class="form-section">
+    <div class="section-title">
+      <div>
+        <h2>1. 活动资料与定价规则</h2>
+        <p>修改规则后，尚未转成正式商品的草稿会自动重新报价。</p>
+      </div>
+    </div>
+    <form class="product-form" action="/activities/{{ batch.id }}/settings" method="post">
+      <div class="form-row">
+        <label><span>批次名称</span><input name="name" value="{{ batch.name }}" required></label>
+        <label><span>活动名称</span><input name="event_name" value="{{ batch.event_name }}"></label>
+      </div>
+      <div class="form-row">
+        <label><span>IP</span><input name="ip_name" value="{{ batch.ip_name }}"></label>
+        <label><span>补充说明</span><input name="notes" value="{{ batch.notes }}"></label>
+      </div>
+      <div class="activity-pricing-grid">
+        <label><span>加价比例（%）</span><input name="markup_percent" type="number" min="0" step="1" value="{{ batch.markup_rate * 100 }}"></label>
+        <label><span>每件商品固定加价</span><input name="fixed_fee" type="number" min="0" step="0.01" value="{{ batch.fixed_fee }}"></label>
+        <label><span>预估运费</span><input name="shipping_fee" type="number" min="0" step="0.01" value="{{ batch.shipping_fee }}"></label>
+        <label><span>向上取整单位</span><input name="round_to" type="number" min="0.01" step="0.01" value="{{ batch.round_to }}"></label>
+      </div>
+      <div class="actions"><button type="submit">保存并重新报价</button></div>
+    </form>
+  </section>
+
+  <section class="form-section">
+    <h2>2. 上传图片</h2>
+    <form action="/activities/{{ batch.id }}/images" method="post" enctype="multipart/form-data" data-clipboard-upload-form>
+      <div class="row g-3">
+        <div class="col-12 col-lg-6">
+          <div class="card h-100">
+            <div class="card-body d-grid gap-2">
+          <label class="form-label fw-semibold mb-0" for="activity-product-images">商品实拍图</label>
+          <input class="form-control" id="activity-product-images" name="product_images" type="file" accept="image/*" multiple>
+          <div class="form-text">用于确认你实际要卖的商品，活动阶段数量不限；生成草稿后由你删选最终发布的 9 张图片。</div>
+          <div class="clipboard-paste-zone" tabindex="0"
+               data-paste-target="activity-product-images"
+               data-existing-count="{{ product_image_count }}">
+            <strong>点击这里，然后按 Ctrl+V 粘贴图片</strong>
+            <span>支持连续粘贴，也可以把图片拖到这里</span>
+          </div>
+          <div class="form-text" data-status-for="activity-product-images" aria-live="polite">尚未加入新图片</div>
+          <div class="row row-cols-2 row-cols-sm-3 g-2" data-preview-for="activity-product-images"></div>
+            </div>
+          </div>
+        </div>
+        <div class="col-12 col-lg-6">
+          <div class="card h-100">
+            <div class="card-body d-grid gap-2">
+          <label class="form-label fw-semibold mb-0" for="activity-reference-images">活动资料 / 价目图</label>
+          <input class="form-control" id="activity-reference-images" name="reference_images" type="file" accept="image/*" multiple>
+          <div class="form-text">用于读取系列、款式、品类与官方原价，数量不限，识别时自动分批。</div>
+          <div class="clipboard-paste-zone" tabindex="0"
+               data-paste-target="activity-reference-images">
+            <strong>点击这里，然后按 Ctrl+V 粘贴图片</strong>
+            <span>支持连续粘贴，也可以把图片拖到这里</span>
+          </div>
+          <div class="form-text" data-status-for="activity-reference-images" aria-live="polite">尚未加入新图片</div>
+          <div class="row row-cols-2 row-cols-sm-3 g-2" data-preview-for="activity-reference-images"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mt-3"><button class="btn btn-primary" type="submit">上传图片</button></div>
+    </form>
+    {% if images %}
+      <div class="activity-image-grid">
+        {% for image in images %}
+          <figure>
+            <img src="{{ image.image_path }}" alt="{{ image.original_filename }}">
+            <figcaption>#{{ image.id }} · {{ "实拍" if image.image_kind == "product" else "资料" }}</figcaption>
+          </figure>
+        {% endfor %}
+      </div>
+      <div class="card border-primary-subtle">
+        <div class="card-header bg-primary-subtle">
+          <strong>推荐：使用 ChatGPT 订阅识图（不调用 API）</strong>
+        </div>
+        <div class="card-body d-grid gap-3">
+          <ol class="mb-0">
+            {% if chatgpt_batches|length > 1 %}
+              <li>下载识图包并解压；包内已按每批最多 20 张分成 {{ chatgpt_batches|length }} 个批次。</li>
+              <li>在<strong>同一个 ChatGPT 对话</strong>中按编号依次处理：上传该批 <code>images</code> 文件夹中的全部图片，复制对应提示词并发送。</li>
+              <li>前 {{ chatgpt_batches|length - 1 }} 批只需等待 ChatGPT 确认已记录；最后一批会返回整个活动的完整 JSON。</li>
+              <li>复制最后一批返回的 JSON，粘贴回下方结果框并导入。</li>
+            {% else %}
+              <li>下载识图包并解压，将 <code>images</code> 文件夹中的全部图片上传给 ChatGPT。</li>
+              <li>复制下面预制的提示词，粘贴到同一段 ChatGPT 对话并发送。</li>
+              <li>复制 ChatGPT 返回的完整 JSON，粘贴回下方结果框并导入。</li>
+            {% endif %}
+          </ol>
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" href="/activities/{{ batch.id }}/chatgpt-package">下载 ChatGPT 识图包</a>
+            <a class="btn btn-outline-secondary" href="https://chatgpt.com/" target="_blank" rel="noopener">打开 ChatGPT</a>
+          </div>
+          <div class="form-text" data-chatgpt-copy-status aria-live="polite"></div>
+          {% for chatgpt_batch in chatgpt_batches %}
+            <div class="border rounded p-3 d-grid gap-2">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <strong>批次 {{ chatgpt_batch.number }}/{{ chatgpt_batch.total }} · {{ chatgpt_batch.images|length }} 张</strong>
+                <button class="btn btn-primary btn-sm" type="button"
+                        data-copy-chatgpt-prompt data-copy-target="chatgpt-prompt-{{ chatgpt_batch.number }}">
+                  复制第 {{ chatgpt_batch.number }} 批提示词
+                </button>
+              </div>
+              <div class="form-text">图片编号：{% for image_id in chatgpt_batch.image_ids %}I{{ image_id }}{% if not loop.last %}、{% endif %}{% endfor %}</div>
+              <textarea class="form-control font-monospace" id="chatgpt-prompt-{{ chatgpt_batch.number }}" rows="6" readonly>{{ chatgpt_batch.prompt }}</textarea>
+            </div>
+          {% endfor %}
+          <form class="d-grid gap-2" action="/activities/{{ batch.id }}/chatgpt-import" method="post">
+            <label class="form-label mb-0" for="chatgpt-result">粘贴 ChatGPT 返回的 JSON</label>
+            <textarea class="form-control font-monospace" id="chatgpt-result" name="chatgpt_result" rows="10"
+                      placeholder='{"items": [...]}' required></textarea>
+            <div><button class="btn btn-success" type="submit">导入为待审核清单</button></div>
+          </form>
+        </div>
+      </div>
+      <details class="card">
+        <summary class="card-header user-select-none">可选：API 自动识别（会产生独立 API 费用）</summary>
+        <div class="card-body">
+          <form action="/activities/{{ batch.id }}/analyze" method="post">
+            <button class="btn btn-outline-secondary" type="submit">使用 OpenAI API 自动识别</button>
+          </form>
+        </div>
+      </details>
+      <p class="meta-sub">再次导入或识别只会覆盖尚未生成正式商品的待审核清单。</p>
+    {% else %}
+      <p class="meta">请先上传图片。</p>
+    {% endif %}
+  </section>
+
+  <section class="form-section" id="activity-drafts">
+    <div class="section-title">
+      <div>
+        <h2>3. 商品、规格与报价草稿</h2>
+        <p>先选择最终生成方式，再批量确认可用草稿；确认后的条目才会生成商品链接草稿。</p>
+      </div>
+      {% if items %}
+        <div class="d-flex flex-wrap gap-2">
+          <form action="/activities/{{ batch.id }}/items-bulk-approval" method="post">
+            <input type="hidden" name="approval_action" value="approve_ready">
+            <button class="btn btn-primary" type="submit">全选确认可用草稿</button>
+          </form>
+          <form action="/activities/{{ batch.id }}/items-bulk-approval" method="post">
+            <input type="hidden" name="approval_action" value="clear">
+            <button class="btn btn-outline-secondary" type="submit">取消全部确认</button>
+          </form>
+          <form action="/activities/{{ batch.id }}/complete-item-names" method="post">
+            <button class="btn btn-outline-primary" type="submit">一键补全款式名称</button>
+          </form>
+        </div>
+      {% endif %}
+    </div>
+
+    {% if items %}
+      <form class="card border-primary-subtle mb-4" action="/activities/{{ batch.id }}/import" method="post" data-activity-grouping-form>
+        <div class="card-body">
+          <div class="row g-3 align-items-end">
+            <div class="col-12 col-lg-3">
+              <label class="form-label fw-semibold" for="activity-listing-source-mode">生成依据</label>
+              <select class="form-select" id="activity-listing-source-mode" name="listing_source_mode" data-activity-listing-source-mode>
+                <option value="actual_photo">按实物照片匹配生成</option>
+                <option value="sku_reference">按完整 SKU 商品图生成</option>
+              </select>
+            </div>
+            <div class="col-12 col-lg-3">
+              <label class="form-label fw-semibold" for="activity-group-mode">闲鱼商品分组方式</label>
+              <select class="form-select" id="activity-group-mode" name="group_mode" data-activity-group-mode>
+                <option value="by_series">按系列拆分（一个系列一个商品）</option>
+                <option value="merged">全部系列合并（生成 1 个商品）</option>
+              </select>
+            </div>
+            <div class="col-12 col-lg-4" data-merged-product-name-field>
+              <label class="form-label fw-semibold" for="merged-product-name">合并后的商品名称</label>
+              <input
+                class="form-control"
+                id="merged-product-name"
+                name="merged_product_name"
+                value="{{ batch.name }}周边合集"
+                placeholder="例如：2026 主播女孩快闪周边合集"
+              >
+            </div>
+            <div class="col-12 col-lg-2 d-grid">
+              <button class="btn btn-primary" type="submit" data-activity-group-submit>合并生成 1 个商品</button>
+            </div>
+          </div>
+          <p class="form-text mb-0 mt-3" data-activity-group-hint>
+            按实物照片匹配时，只生成实拍图中确认出现的普通商品；满赠、盲抽和端盒仍会按规则生成。
+          </p>
+        </div>
+      </form>
+    {% endif %}
+
+    <form class="activity-manual-item" action="/activities/{{ batch.id }}/items" method="post">
+      <input name="series_name" placeholder="系列名称" required>
+      <input name="item_name" placeholder="款式名称" required>
+      <input name="suggested_price" type="number" min="0" step="0.01" placeholder="报价">
+      <button type="submit">手工新增</button>
+    </form>
+
+    {% if items %}
+      <form class="activity-review-form" action="/activities/{{ batch.id }}/items-bulk-update" method="post" data-activity-bulk-form>
+        <div class="activity-review-toolbar card border-0 bg-light-subtle p-3">
+          <label class="checkbox-label">
+            <input type="checkbox" data-activity-select-all>
+            <span>全选当前清单为确认可用</span>
+          </label>
+          <span class="meta-sub">在列表里检查和修改，勾选要进入最终商品链接的行，然后一次保存。</span>
+          <button class="btn btn-primary" type="submit">保存修改与确认状态</button>
+        </div>
+        <div class="activity-review-list row row-cols-1 g-3">
+          {% for item in items %}
+            <article class="col" id="activity-item-{{ item.id }}">
+              <div class="activity-review-card card h-100 {% if item.needs_review %}border-warning bg-warning-subtle{% endif %}">
+                <div class="card-body">
+                  <div class="row g-3 align-items-start">
+                    <div class="col-12 col-xxl-5">
+                      <div class="activity-review-card-main">
+                        <label class="activity-review-check">
+                          <input type="hidden" name="item_ids" value="{{ item.id }}">
+                          <input type="checkbox" name="approved_item_ids" value="{{ item.id }}" {% if item.approved %}checked{% endif %}>
+                          <span>确认可用</span>
+                        </label>
+                        <div class="activity-review-identity">
+                          <div class="activity-review-title-row">
+                            <strong>#{{ item.id }}</strong>
+                            {% if item.imported_product_id %}
+                              <a href="/products/{{ item.imported_product_id }}/edit">已生成商品 #{{ item.imported_product_id }}</a>
+                            {% elif item.needs_review %}
+                              <span class="status-pill warning">待复核</span>
+                            {% else %}
+                              <span class="status-pill">待生成</span>
+                            {% endif %}
+                          </div>
+                          <label><span>系列名称</span><input name="item_{{ item.id }}_series_name" value="{{ item.series_name }}" required></label>
+                          <label><span>款式名称</span><input name="item_{{ item.id }}_item_name" value="{{ item.item_name }}" required></label>
+                          <label><span>识别依据 / 备注</span><textarea name="item_{{ item.id }}_evidence" rows="3">{{ item.evidence }}</textarea></label>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="col-12 col-xxl-4">
+                      <div class="activity-review-fields">
+                        <label><span>角色</span><input name="item_{{ item.id }}_character_name" value="{{ item.character_name }}"></label>
+                        <label><span>品类</span><input name="item_{{ item.id }}_product_type" value="{{ item.product_type }}"></label>
+                        <label><span>规格名</span><input name="item_{{ item.id }}_spec_name" value="{{ item.spec_name or '商品类型' }}"></label>
+                        <label><span>库存</span><input name="item_{{ item.id }}_stock" type="number" min="0" value="{{ item.stock }}"></label>
+                        <label><span>独立数</span><input name="item_{{ item.id }}_component_count" type="number" min="1" value="{{ item.component_count or 1 }}"></label>
+                        <label><span>官方原价</span><input name="item_{{ item.id }}_original_price" type="number" min="0" step="0.01" value="{{ item.original_price }}"></label>
+                        <label><span>建议报价</span><input name="item_{{ item.id }}_suggested_price" type="number" min="0" step="0.01" value="{{ item.suggested_price }}"></label>
+                      </div>
+                    </div>
+                    <div class="col-12 col-xxl-3">
+                      <div class="activity-review-images">
+                        {% if item.source_images %}
+                          {% for image in item.source_images %}<img src="{{ image.image_path }}" alt="证据图 #{{ image.id }}">{% endfor %}
+                        {% else %}
+                          <span class="meta-sub">无证据图</span>
+                        {% endif %}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+        <div class="activity-review-footer card border-0 bg-light-subtle p-3">
+          <button class="btn btn-primary" type="submit">保存修改与确认状态</button>
+        </div>
+      </form>
+    {% else %}
+      <p class="meta">还没有待审核清单。可以先导入 ChatGPT JSON，也可以手工新增。</p>
+    {% endif %}
+  </section>
+
+  <section class="form-section">
+    <h2>4. 最终闲鱼输出</h2>
+    <p>只有发布成功并取得闲鱼商品 ID / 链接，才算一条合格输出；本地商品草稿不算完成。</p>
+    {% if generated_products %}
+      <div class="activity-batch-list">
+        {% for product in generated_products %}
+          <div class="activity-batch-card">
+            <div>
+              <strong>{{ product.manual_title or product.name }}</strong>
+              {% if loop.first %}<span class="badge text-bg-success ms-2">最新生成</span>{% endif %}
+              <p>
+                <a href="/products/{{ product.id }}/edit">编辑商品草稿 #{{ product.id }}</a>
+                ·
+                <a href="/products/{{ product.id }}/publish-preview">发布前确认</a>
+              </p>
+            </div>
+            {% if product.xianyu_url %}
+              <a class="button primary" href="{{ product.xianyu_url }}" target="_blank">打开闲鱼链接 {{ product.xianyu_item_id }}</a>
+            {% else %}
+              <span class="status-pill">尚未发布，暂无闲鱼 ID</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="meta">还没有生成商品草稿。</p>
+    {% endif %}
+  </section>
+
+  <section class="form-section">
+    <h2>5. 已确认明细预览（不是发布入口）</h2>
+    <p>这里用于给别人或自己核对已确认的报价明细；真正要发布的商品请使用上方“最终闲鱼输出”里的“发布前确认”。</p>
+    <div class="activity-share-row">
+      <input value="{{ offer_url }}" readonly>
+      <a class="button" href="{{ offer_url }}" target="_blank">打开报价页</a>
+    </div>
+  </section>
+</section>
+<script src="/static/activity_clipboard.js?v=20260731-2"></script>
+<script src="/static/chatgpt_bridge.js?v=20260731-1"></script>
+<script src="/static/activity_item_save.js?v=20260903-bulk-check"></script>
+<script src="/static/activity_grouping.js?v=20260731-1"></script>
+{% endblock %}
+
+
+
+
+

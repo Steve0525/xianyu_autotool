@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="toolbar">
+  <div>
+    <h1>闲鱼账号</h1>
+    <p>每个账号使用独立浏览器目录，登录状态和 Cookie 不会互相串用。</p>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>新增账号</h2>
+  <form action="/accounts" method="post" class="form-row account-form">
+    <input name="name" placeholder="账号名称，例如：旧号 A / 发布号 B" required>
+    <select name="purpose">
+      <option value="both">采集和发布</option>
+      <option value="source">仅采集</option>
+      <option value="target">仅发布</option>
+    </select>
+    <input name="xianyu_user_id" placeholder="闲鱼用户 ID，可选">
+    <button class="primary" type="submit">创建账号</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>已保存账号</h2>
+  {% if accounts %}
+    <div class="account-grid">
+      {% for account in accounts %}
+        <article class="account-card">
+          <div>
+            <h3>{{ account.name }}</h3>
+            <p class="meta-sub">用途：{{ account.purpose }} · 登录状态：{{ account.login_status }}</p>
+            <p class="meta-sub">独立目录：{{ account.profile_key }}</p>
+            {% if account.last_verified_at %}<p class="meta-sub">最近验证：{{ account.last_verified_at }}</p>{% endif %}
+          </div>
+          <form action="/accounts/{{ account.id }}/open-login" method="post">
+            <button type="submit">打开登录浏览器</button>
+          </form>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-copy">还没有账号。先分别创建账号 A 和目标发布账号。</p>
+  {% endif %}
+</section>
+{% endblock %}
+

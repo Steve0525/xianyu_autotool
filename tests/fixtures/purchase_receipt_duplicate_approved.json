@@ -1,0 +1,56 @@
+{
+  "ai_result": {
+    "task_type": "采购入库",
+    "purchase_date": "2026-06-18",
+    "activity_name": "示例快闪店",
+    "receipt_total_amount": 45.0,
+    "receipt_total_quantity": 1,
+    "task_idempotency_key": "receipt-duplicate-approved-20260618",
+    "task_record_id": "aitask_dup_001",
+    "review_status": "审核通过",
+    "official_write_status": "已写入",
+    "official_purchase_record_id": "rec_purchase_existing",
+    "items": [
+      {
+        "line_no": 1,
+        "raw_text": "鹿目圆 亚克力立牌 1 x 45",
+        "recognized_name": "鹿目圆 亚克力立牌",
+        "normalized_name": "鹿目圆 亚克力立牌",
+        "character": "鹿目圆",
+        "ip": "魔法少女小圆",
+        "goods_type": "亚克力立牌",
+        "barcode": "SKU-0001",
+        "quantity": 1,
+        "unit_price": 45,
+        "line_amount": 45
+      }
+    ]
+  },
+  "sku_records": [
+    {
+      "record_id": "rec_sku_madoka_stand",
+      "name": "鹿目圆 亚克力立牌",
+      "activity_name": "示例快闪店",
+      "character": "鹿目圆",
+      "ip": "魔法少女小圆",
+      "goods_type": "亚克力立牌",
+      "barcode": "SKU-0001",
+      "status": "启用"
+    }
+  ],
+  "draft_overrides": {
+    "1": {
+      "审核状态": "通过",
+      "正式入库记录": "rec_inbound_existing"
+    }
+  },
+  "existing_official_keys": {
+    "purchase": [
+      "receipt-duplicate-approved-20260618"
+    ],
+    "inbound": [
+      "receipt-duplicate-approved-20260618:line:1:鹿目圆 亚克力立牌:1:45.00"
+    ]
+  }
+}
+

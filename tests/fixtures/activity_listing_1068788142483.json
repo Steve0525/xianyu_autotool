@@ -1,0 +1,22 @@
+{
+  "listing_id": "1068788142483",
+  "title": "【现货包邮】鸣潮 音乐会快闪周边予世新声系列 快闪周边链条吧唧透卡镭射卡套组亚克力立牌亚克力色纸",
+  "description_lines": [
+    "偏远地区补邮+3",
+    "官方正品，盲抽仅拆确认角色带原袋",
+    "默认官瑕别针伤，不接受到手刀",
+    "库存可直拍，售出不退换"
+  ],
+  "automated_publish_category": "其他闲置",
+  "shipping_mode": "包邮",
+  "service_options": ["描述不符包邮退"],
+  "listing_image_count": 5,
+  "skus": [
+    {"name": "爱弥斯链条吧唧", "original_price": 22, "component_count": 1, "price": 32, "stock": 5},
+    {"name": "爱弥斯留声套组", "original_price": 28, "component_count": 1, "price": 38, "stock": 5},
+    {"name": "千咲链条吧唧", "original_price": 22, "component_count": 1, "price": 32, "stock": 5},
+    {"name": "守岸人亚克力立牌", "original_price": 49, "component_count": 1, "price": 59, "stock": 2},
+    {"name": "卡提西亚亚克力色纸", "original_price": 38, "component_count": 1, "price": 48, "stock": 3},
+    {"name": "爱弥斯吧唧+留声套组", "original_price": 50, "component_count": 2, "price": 70, "stock": 5}
+  ]
+}

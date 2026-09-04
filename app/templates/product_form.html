@@ -5,7 +5,16 @@
   {% if message %}
     <div class="notice">{{ message }}</div>
   {% endif %}
-  <h1>{% if product %}编辑商品{% else %}新增商品{% endif %}</h1>
+
+  <div class="section-title page-title-row">
+    <div>
+      <h1>{% if product %}编辑商品{% else %}新增商品{% endif %}</h1>
+      <p>上半部分是最终会填到闲鱼的内容；辅助资料只用于生成文案、定价和追溯来源。</p>
+    </div>
+    {% if product %}
+      <a class="button" href="/products/{{ product.id }}/publish-preview">发布前确认</a>
+    {% endif %}
+  </div>
 
   {% if product %}
     <div class="actions copy-actions">
@@ -27,11 +36,107 @@
     <input type="hidden" name="ai_title" value="{{ product.ai_title if product else '' }}">
     <input type="hidden" name="ai_description" value="{{ product.ai_description if product else '' }}">
     <input type="hidden" name="copy_status" value="{{ product.copy_status if product else 'manual' }}">
+    <input type="hidden" id="manual_title" name="manual_title" value="{{ product.manual_title if product and product.manual_title else (product.xianyu_title if product else '') }}">
+    <input type="hidden" name="xianyu_title" value="{{ product.xianyu_title if product else '' }}">
+    <input type="hidden" name="description" value="{{ product.description if product else '' }}">
+    <input type="hidden" name="after_sale" value="{{ product.after_sale if product else '' }}">
+    <input type="hidden" name="shipping_note" value="{{ product.shipping_note if product else '' }}">
 
-    <section class="form-section">
-      <h2>商品基础信息</h2>
+    <section class="form-section publish-edit-section">
+      <div class="section-title">
+        <div>
+          <h2>最终发布内容</h2>
+          <p>这部分直接对应闲鱼发布页：图片、宝贝描述、分类、价格库存和发货设置。</p>
+        </div>
+        <button class="button" id="apply-template" type="button">套用文案模板</button>
+      </div>
+
+      <div>
+        <h3>1. 商品图片</h3>
+        {% if product and product.image_paths %}
+          <input type="hidden" name="existing_images_touched" value="1">
+          <div class="image-list">
+            {% for image in product.image_paths %}
+              <div class="image-item" data-image-item>
+                <img src="{{ image }}" alt="商品图片">
+                {% if 'activity-batch-' in image and '-overview.' in image %}
+                  <span class="status-pill">汇总拼图，可删除</span>
+                {% endif %}
+                <input class="existing-image-checkbox" type="checkbox" name="existing_images" value="{{ image }}" checked hidden>
+                <div class="image-item-actions">
+                  <span class="image-keep-state">已保留</span>
+                  <button class="image-delete-button danger" type="button" data-delete-image>删除这张</button>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <label>
+          <span>上传商品图片</span>
+          <input id="images" name="images" type="file" accept="image/*" multiple>
+        </label>
+
+        <section class="paste-upload" id="paste-upload" tabindex="0">
+          <div>
+            <strong>粘贴剪贴板图片</strong>
+            <p>复制图片后，点击这里按 Ctrl+V。粘贴的图片会随保存一起上传。</p>
+          </div>
+          <div class="paste-preview" id="paste-preview"></div>
+        </section>
+      </div>
+
       <label>
-        <span>商品名称</span>
+        <span>2. 宝贝描述（含标题和正文）</span>
+        <textarea
+          id="manual_description"
+          name="manual_description"
+          rows="12"
+          maxlength="1500"
+          placeholder="第一行建议写标题；下面继续写正文、售后说明、发货说明、补邮说明等。"
+        >{{ product.manual_description if product and product.manual_description else (product.description if product else '') }}</textarea>
+      </label>
+
+      <div class="publish-readonly-grid">
+        <div class="publish-kv">
+          <span>3. 分类</span>
+          <strong>其他闲置</strong>
+        </div>
+        <div class="publish-kv">
+          <span>6. 发货设置</span>
+          <strong>默认使用闲鱼页面设置</strong>
+        </div>
+      </div>
+
+      <div>
+        <h3>5. 单规格价格 / 库存</h3>
+        <p class="meta-sub">如果没有设置多规格，发布时会使用这里的价格和库存；多规格设置就在下一块。</p>
+        <div class="form-row">
+          <label>
+            <span>价格</span>
+            <input id="price" name="price" type="number" step="0.01" min="0" value="{{ product.price if product else '' }}" required>
+          </label>
+          <label>
+            <span>库存</span>
+            <input id="stock" name="stock" type="number" min="0" value="{{ product.stock if product else 1 }}" required>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="form-section source-data-section">
+      <div class="section-title">
+        <div>
+          <h2>辅助资料</h2>
+          <p>这些字段不会直接单独填到闲鱼，只用于生成描述、定价、规格和后续追溯。</p>
+        </div>
+        {% if product %}
+          <span class="status-pill">{{ product.copy_status or 'manual' }}</span>
+        {% endif %}
+      </div>
+
+      <label>
+        <span>内部商品名称</span>
         <input id="name" name="name" value="{{ product.name if product else '' }}" required>
       </label>
 
@@ -39,17 +144,6 @@
         <span>来源链接</span>
         <input id="source_url" name="source_url" value="{{ product.source_url if product else '' }}" placeholder="可粘贴已发布的闲鱼商品链接，便于后续追溯">
       </label>
-
-      <div class="form-row">
-        <label>
-          <span>价格</span>
-          <input id="price" name="price" type="number" step="0.01" min="0" value="{{ product.price if product else '' }}" required>
-        </label>
-        <label>
-          <span>库存</span>
-          <input id="stock" name="stock" type="number" min="0" value="{{ product.stock if product else 1 }}" required>
-        </label>
-      </div>
 
       <div class="form-row">
         <label>
@@ -75,7 +169,7 @@
 
       <label>
         <span>多个商品名称/角色</span>
-        <textarea id="name_variants" name="name_variants" rows="4" placeholder="同一 IP / 活动下的多个名称，每行一个，例如：明日香&#10;绫波丽&#10;真希波">{{ product.name_variants if product else '' }}</textarea>
+        <textarea id="name_variants" name="name_variants" rows="4" placeholder="同一 IP / 活动下的多个名称，每行一个。">{{ product.name_variants if product else '' }}</textarea>
       </label>
 
       <div class="form-row">
@@ -84,7 +178,7 @@
           <input id="product_type" name="product_type" value="{{ product.product_type if product else '' }}">
         </label>
         <label>
-          <span>分类</span>
+          <span>资料分类</span>
           <input id="category" name="category" value="{{ product.category if product else '' }}">
         </label>
       </div>
@@ -95,41 +189,8 @@
       </label>
     </section>
 
-    <section class="form-section">
-      <div class="section-title">
-        <div>
-          <h2>正式上架文案</h2>
-          <p>Playwright 上架时只读取这里的标题和描述。</p>
-        </div>
-        <button class="button" id="apply-template" type="button">套用文案模板</button>
-        {% if product %}
-          <span class="status-pill">{{ product.copy_status or 'manual' }}</span>
-        {% endif %}
-      </div>
-
-      <label>
-        <span>正式标题</span>
-        <input
-          id="manual_title"
-          name="manual_title"
-          value="{{ product.manual_title if product and product.manual_title else (product.xianyu_title if product else '') }}"
-          placeholder="最终填写到闲鱼的标题"
-        >
-      </label>
-
-      <label>
-        <span>正式描述</span>
-        <textarea id="manual_description" name="manual_description" rows="10" placeholder="最终填写到闲鱼的描述">{{ product.manual_description if product and product.manual_description else (product.description if product else '') }}</textarea>
-      </label>
-
-      <input type="hidden" name="xianyu_title" value="{{ product.xianyu_title if product else '' }}">
-      <input type="hidden" name="description" value="{{ product.description if product else '' }}">
-      <input type="hidden" name="after_sale" value="{{ product.after_sale if product else '' }}">
-      <input type="hidden" name="shipping_note" value="{{ product.shipping_note if product else '' }}">
-    </section>
-
     {% if product %}
-      <section class="form-section">
+      <section class="form-section ai-draft-section">
         <h2>AI 文案草稿</h2>
         {% if product.ai_title or product.ai_description %}
           <label>
@@ -146,35 +207,11 @@
       </section>
     {% endif %}
 
-    {% if product and product.image_paths %}
-      <div class="image-list">
-        {% for image in product.image_paths %}
-          <label class="image-item">
-            <img src="{{ image }}" alt="商品图片">
-            <span>
-              <input type="checkbox" name="existing_images" value="{{ image }}" checked>
-              保留
-            </span>
-          </label>
-        {% endfor %}
-      </div>
-    {% endif %}
-
-    <label>
-      <span>上传图片</span>
-      <input id="images" name="images" type="file" accept="image/*" multiple>
-    </label>
-
-    <section class="paste-upload" id="paste-upload" tabindex="0">
-      <div>
-        <strong>粘贴剪贴板图片</strong>
-        <p>复制图片后，点击这里按 Ctrl+V。粘贴的图片会随保存一起上传。</p>
-      </div>
-      <div class="paste-preview" id="paste-preview"></div>
-    </section>
-
-    <div class="actions">
+    <div class="actions sticky-form-actions">
       <button class="primary" type="submit">保存</button>
+      {% if product %}
+        <a class="button" href="/products/{{ product.id }}/publish-preview">发布前确认</a>
+      {% endif %}
       <a class="button" href="/">返回</a>
     </div>
   </form>
@@ -183,8 +220,8 @@
     <section class="form-section sku-section">
       <div class="section-title">
         <div>
-          <h2>SKU 规格</h2>
-          <p>先设置规格组和规格值，系统会按组合自动生成 SKU。例：角色 3 个 × 款式 2 个 = 6 个 SKU。</p>
+          <h2>4. 商品规格 / SKU</h2>
+          <p>规格组会生成最终闲鱼规格；SKU 价格和库存会填入闲鱼价格表。</p>
         </div>
       </div>
 
@@ -192,7 +229,7 @@
         <h3>规格组设置</h3>
         <label>
           <span>规格文本</span>
-          <textarea name="spec_text" rows="6" placeholder="每行一个规格组，格式：规格名: 规格值1, 规格值2&#10;如果某个规格值统一定价，可写成 规格值=价格&#10;例如：&#10;角色: 1, 2, 3, 4, 5&#10;商品类型: a=70, b=40, c=350">{{ spec_text if spec_text else '' }}</textarea>
+          <textarea name="spec_text" rows="6" placeholder="每行一个规格组，格式：规格名: 规格值, 规格值&#10;如果某个规格值统一定价，可写成 规格值=价格&#10;例如：&#10;角色: 初音未来, 镜音铃&#10;商品类型: 徽章=44, 亚克力挂件=70">{{ spec_text if spec_text else '' }}</textarea>
         </label>
         <div class="actions">
           <button class="primary" type="submit">保存规格并生成 SKU</button>
@@ -217,9 +254,38 @@
       {% endif %}
 
       {% if skus %}
+        <div class="sku-bulk-tools">
+          <div>
+            <h3>批量填写价格 / 库存</h3>
+            <p class="meta-sub">勾选需要修改的 SKU 后，可以将统一价格或库存一次保存到已选项。</p>
+          </div>
+          <div class="sku-bulk-grid">
+            <label>
+              <span>统一价格</span>
+              <input id="bulk-sku-price" type="number" step="0.01" min="0" placeholder="如：44">
+            </label>
+            <label>
+              <span>统一库存</span>
+              <input id="bulk-sku-stock" type="number" min="0" placeholder="如：10">
+            </label>
+          </div>
+          <div class="actions">
+            <button type="button" id="select-all-skus">全选 SKU</button>
+            <button type="button" id="clear-selected-skus">取消全选</button>
+            <button class="primary" type="button" id="save-selected-skus">应用并保存已选 SKU</button>
+            <button type="button" id="apply-bulk-sku">填入所有 SKU</button>
+            <button type="button" id="copy-product-price-stock">使用上方单规格价格/库存</button>
+            <span class="meta-sub" id="bulk-sku-status" aria-live="polite"></span>
+          </div>
+        </div>
+
         <div class="sku-list">
           {% for sku in skus %}
             <div class="sku-row">
+              <label class="checkbox-label sku-batch-selector">
+                <input class="sku-batch-select" type="checkbox" value="{{ sku.id }}">
+                <span>批量选择此 SKU</span>
+              </label>
               <form class="sku-card" action="/products/{{ product.id }}/skus/{{ sku.id }}" method="post" enctype="multipart/form-data">
                 <input type="hidden" name="existing_sku_image" value="{{ sku.image_path }}">
                 <div class="sku-image">
@@ -237,11 +303,11 @@
                   <div class="form-row">
                     <label>
                       <span>价格</span>
-                      <input name="sku_price" type="number" step="0.01" min="0" value="{{ sku.price }}" required>
+                      <input class="sku-price-input" name="sku_price" type="number" step="0.01" min="0" value="{{ sku.price }}" required>
                     </label>
                     <label>
                       <span>库存</span>
-                      <input name="sku_stock" type="number" min="0" value="{{ sku.stock }}" required>
+                      <input class="sku-stock-input" name="sku_stock" type="number" min="0" value="{{ sku.stock }}" required>
                     </label>
                   </div>
                   <label>
@@ -273,7 +339,7 @@
         <h3>新增 SKU</h3>
         <label>
           <span>SKU 名称</span>
-          <input name="sku_name" placeholder="如 明日香 / 普款 / A 款" required>
+          <input name="sku_name" placeholder="如：徽章 / 初音未来 / A 款" required>
         </label>
         <div class="form-row">
           <label>
@@ -304,11 +370,18 @@
     </section>
   {% endif %}
 </section>
+
 <script>
   const imageInput = document.querySelector("#images");
   const pasteArea = document.querySelector("#paste-upload");
   const preview = document.querySelector("#paste-preview");
   const applyTemplateButton = document.querySelector("#apply-template");
+  const applyBulkSkuButton = document.querySelector("#apply-bulk-sku");
+  const copyProductPriceStockButton = document.querySelector("#copy-product-price-stock");
+  const selectAllSkusButton = document.querySelector("#select-all-skus");
+  const clearSelectedSkusButton = document.querySelector("#clear-selected-skus");
+  const saveSelectedSkusButton = document.querySelector("#save-selected-skus");
+  const bulkSkuStatus = document.querySelector("#bulk-sku-status");
   const productForm = document.querySelector(".product-form");
   const productId = "{{ product.id if product else '' }}";
   let selectedFiles = [];
@@ -453,7 +526,7 @@
       }
       const data = await response.json();
       document.querySelector("#manual_title").value = data.xianyu_title || "";
-      document.querySelector("#manual_description").value = [data.description, data.after_sale, data.shipping_note].filter(Boolean).join("\n\n");
+      document.querySelector("#manual_description").value = [data.xianyu_title, data.description, data.after_sale, data.shipping_note].filter(Boolean).join("\n\n");
     } catch (error) {
       alert(error.message || "生成失败");
     } finally {
@@ -461,5 +534,104 @@
       applyTemplateButton.textContent = "套用文案模板";
     }
   });
+
+  function fillSkuInputs(price, stock, cards = Array.from(document.querySelectorAll(".sku-card"))) {
+    if (price !== "") {
+      for (const card of cards) {
+        const input = card.querySelector(".sku-price-input");
+        if (input) input.value = price;
+      }
+    }
+    if (stock !== "") {
+      for (const card of cards) {
+        const input = card.querySelector(".sku-stock-input");
+        if (input) input.value = stock;
+      }
+    }
+  }
+
+  function selectedSkuRows() {
+    return Array.from(document.querySelectorAll(".sku-batch-select:checked"))
+      .map((input) => input.closest(".sku-row"))
+      .filter(Boolean);
+  }
+
+  function setAllSkuSelections(checked) {
+    for (const input of Array.from(document.querySelectorAll(".sku-batch-select"))) {
+      input.checked = checked;
+      input.closest(".sku-row")?.classList.toggle("sku-row-selected", checked);
+    }
+  }
+
+  selectAllSkusButton?.addEventListener("click", () => setAllSkuSelections(true));
+  clearSelectedSkusButton?.addEventListener("click", () => setAllSkuSelections(false));
+  for (const input of Array.from(document.querySelectorAll(".sku-batch-select"))) {
+    input.addEventListener("change", () => {
+      input.closest(".sku-row")?.classList.toggle("sku-row-selected", input.checked);
+    });
+  }
+
+  saveSelectedSkusButton?.addEventListener("click", async () => {
+    const rows = selectedSkuRows();
+    const price = document.querySelector("#bulk-sku-price")?.value || "";
+    const stock = document.querySelector("#bulk-sku-stock")?.value || "";
+    if (!rows.length) {
+      alert("请先勾选至少一个 SKU");
+      return;
+    }
+    if (!price && !stock) {
+      alert("请先填写统一价格或统一库存");
+      return;
+    }
+    const formData = new FormData();
+    formData.append("sku_ids", rows.map((row) => row.querySelector(".sku-batch-select").value).join(","));
+    formData.append("sku_price", price);
+    formData.append("sku_stock", stock);
+    saveSelectedSkusButton.disabled = true;
+    if (bulkSkuStatus) bulkSkuStatus.textContent = "正在保存...";
+    try {
+      const response = await fetch(`/products/${productId}/skus-bulk-update`, { method: "POST", body: formData });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || "批量保存失败");
+      fillSkuInputs(price, stock, rows.map((row) => row.querySelector(".sku-card")));
+      if (bulkSkuStatus) bulkSkuStatus.textContent = result.message;
+    } catch (error) {
+      if (bulkSkuStatus) bulkSkuStatus.textContent = "";
+      alert(error.message || "批量保存失败");
+    } finally {
+      saveSelectedSkusButton.disabled = false;
+    }
+  });
+
+  applyBulkSkuButton?.addEventListener("click", () => {
+    const price = document.querySelector("#bulk-sku-price")?.value || "";
+    const stock = document.querySelector("#bulk-sku-stock")?.value || "";
+    if (!price && !stock) {
+      alert("请先填写统一价格或统一库存");
+      return;
+    }
+    fillSkuInputs(price, stock);
+  });
+
+  copyProductPriceStockButton?.addEventListener("click", () => {
+    const price = document.querySelector("#price")?.value || "";
+    const stock = document.querySelector("#stock")?.value || "";
+    fillSkuInputs(price, stock);
+  });
+
+  for (const button of Array.from(document.querySelectorAll("[data-delete-image]"))) {
+    button.addEventListener("click", () => {
+      const item = button.closest("[data-image-item]");
+      const checkbox = item?.querySelector(".existing-image-checkbox");
+      const state = item?.querySelector(".image-keep-state");
+      if (!item || !checkbox || !state) {
+        return;
+      }
+      checkbox.checked = !checkbox.checked;
+      item.classList.toggle("image-item-removed", !checkbox.checked);
+      state.textContent = checkbox.checked ? "已保留" : "保存后删除";
+      button.textContent = checkbox.checked ? "删除这张" : "撤销删除";
+    });
+  }
 </script>
 {% endblock %}

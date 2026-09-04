@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="offer-shell">
+  <header class="offer-hero">
+    <p class="offer-kicker">活动商品报价</p>
+    <h1>{{ batch.event_name or batch.name }}</h1>
+    {% if batch.ip_name %}<p>{{ batch.ip_name }}</p>{% endif %}
+    {% if batch.notes %}<p>{{ batch.notes }}</p>{% endif %}
+  </header>
+
+  {% if generated_products %}
+    <div class="offer-grid">
+      {% for product in generated_products %}
+        <article class="offer-card">
+          <div class="section-title">
+            <div>
+              <h2>{{ product.manual_title or product.name }}</h2>
+              <p>商品草稿 #{{ product.id }} · {{ product.skus|length }} 个规格</p>
+            </div>
+            {% if loop.first %}<span class="status-pill">最新生成</span>{% endif %}
+          </div>
+          {% if product.image_paths %}<img class="offer-cover" src="{{ product.image_paths[0] }}" alt="{{ product.name }}">{% endif %}
+          <table>
+            <thead><tr><th>规格 / 款式</th><th>价格</th><th>库存</th></tr></thead>
+            <tbody>
+              {% for sku in product.skus %}
+                <tr>
+                  <td>{{ sku.sku_name }}</td>
+                  <td><strong>¥{{ "%.2f"|format(sku.price) }}</strong></td>
+                  <td>{{ sku.stock }}</td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td>单规格</td>
+                  <td><strong>¥{{ "%.2f"|format(product.price) }}</strong></td>
+                  <td>{{ product.stock }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </article>
+      {% endfor %}
+    </div>
+  {% elif groups %}
+    <div class="activity-warning">还没有生成最终商品草稿；下面仅为已确认明细报价预览。</div>
+    <div class="offer-grid">
+      {% for series_name, items in groups.items() %}
+        <article class="offer-card">
+          <h2>{{ series_name }}</h2>
+          {% set ns = namespace(image_path="") %}
+          {% for item in items %}
+            {% if not ns.image_path and item.source_images %}
+              {% set ns.image_path = item.source_images[0].image_path %}
+            {% endif %}
+          {% endfor %}
+          {% if ns.image_path %}<img class="offer-cover" src="{{ ns.image_path }}" alt="{{ series_name }}">{% endif %}
+          <table>
+            <thead><tr><th>规格 / 款式</th><th>官方原价</th><th>报价</th></tr></thead>
+            <tbody>
+              {% for item in items %}
+                <tr>
+                  <td>{{ item.item_name }}</td>
+                  <td>{% if item.original_price > 0 %}¥{{ "%.2f"|format(item.original_price) }}{% else %}待确认{% endif %}</td>
+                  <td><strong>¥{{ "%.2f"|format(item.suggested_price) }}</strong></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="activity-warning">暂无已确认商品，请稍后再查看。</div>
+  {% endif %}
+  <footer class="offer-footer">
+    报价为初步方案，库存、运费和最终成交价以发布前确认结果为准。
+  </footer>
+</section>
+{% endblock %}
+

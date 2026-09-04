@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,37 @@ def parse_product_text(raw_text: str) -> list[dict[str, Any]]:
         return rows
 
     return parse_block_text(text)
+
+
+
+def parse_sku_price_text(raw_text: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in raw_text.replace("\r\n", "\n").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parts = split_sku_price_line(stripped)
+        if not parts:
+            continue
+        name, price = parts
+        if name:
+            rows.append({"name": name, "price": price})
+    return rows
+
+
+def split_sku_price_line(line: str) -> tuple[str, float] | None:
+    for separator in ("\t", ",", "，", "|"):
+        if separator not in line:
+            continue
+        left, right = line.rsplit(separator, 1)
+        price = parse_float(right, default=-1)
+        if left.strip() and price >= 0:
+            return left.strip(), price
+
+    match = re.match(r"^(?P<name>.+?)\s+(?:¥|￥)?(?P<price>\d+(?:\.\d+)?)\s*$", line)
+    if not match:
+        return None
+    return match.group("name").strip(), parse_float(match.group("price"), default=0)
 
 
 def parse_table_text(text: str) -> list[dict[str, Any]]:
